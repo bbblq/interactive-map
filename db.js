@@ -114,9 +114,44 @@ function migrateFromJson(config) {
 
 // ─── Public init ──────────────────────────────────────────────────────────────
 
+function seedDefaultsIfEmpty() {
+  const db = getDb();
+  const count = db.prepare('SELECT COUNT(*) as cnt FROM markers').get().cnt;
+  if (count === 0) {
+    const defaultMarkersPath = path.join(__dirname, 'data', 'default-markers.json');
+    if (fsSync.existsSync(defaultMarkersPath)) {
+      try {
+        const markers = JSON.parse(fsSync.readFileSync(defaultMarkersPath, 'utf8'));
+        if (Array.isArray(markers) && markers.length > 0) {
+          replaceAllMarkers(markers);
+          console.log('✓ Seeded ' + markers.length + ' default office/IoT markers');
+        }
+      } catch (e) {
+        console.error('Failed to seed default markers:', e.message);
+      }
+    }
+  }
+  const existingTagGroups = getKV('tagGroups', null);
+  if (!existingTagGroups || (Array.isArray(existingTagGroups) && existingTagGroups.length === 0)) {
+    const defaultTagGroupsPath = path.join(__dirname, 'data', 'default-tag-groups.json');
+    if (fsSync.existsSync(defaultTagGroupsPath)) {
+      try {
+        const groups = JSON.parse(fsSync.readFileSync(defaultTagGroupsPath, 'utf8'));
+        if (Array.isArray(groups) && groups.length > 0) {
+          setTagGroups(groups);
+          console.log('✓ Seeded ' + groups.length + ' default tag groups');
+        }
+      } catch (e) {
+        console.error('Failed to seed default tag groups:', e.message);
+      }
+    }
+  }
+}
+
 function initialize(config) {
   initSchema();
   migrateFromJson(config);
+  seedDefaultsIfEmpty();
   getDb().prepare(`
     UPDATE markers
     SET category = 'area'
@@ -256,22 +291,24 @@ const DEFAULT_SETTINGS = {
 };
 
 const DEFAULT_ICON_TYPES = {
-  printer:  { name: '打印机',  icon: 'printer',  color: '#7b68ee', showInSidebar: true, order: 1 },
-  shredder: { name: '碎纸机',  icon: 'shredder', color: '#ff6b6b', showInSidebar: true, order: 2 },
-  tv:       { name: '电视',    icon: 'tv',       color: '#4a90e2', showInSidebar: true, order: 3 },
-  screen:   { name: '大屏幕',  icon: 'screen',   color: '#00bcd4', showInSidebar: true, order: 4 },
-  server:   { name: '机房',    icon: 'server',   color: '#9c27b0', showInSidebar: true, order: 5 },
-  console:  { name: '控制台',  icon: 'console',  color: '#ff9800', showInSidebar: true, order: 6 },
-  icemaker: { name: '制冰机',  icon: 'icemaker', color: '#03a9f4', showInSidebar: true, order: 7 },
-  water:    { name: '饮水机',  icon: 'water',    color: '#00bcd4', showInSidebar: true, order: 8 },
-  coffee:   { name: '咖啡机',  icon: 'coffee',   color: '#795548', showInSidebar: true, order: 9 },
-  snacks:   { name: '零食台',  icon: 'snacks',   color: '#ffa726', showInSidebar: true, order: 10 },
-  person:   { name: '人员',    icon: 'person',   color: '#4a90e2', showInSidebar: true, order: 11 },
-  meeting:  { name: '会议室',  icon: 'meeting',  color: '#ff6b6b', showInSidebar: true, order: 12 },
-  wifi:     { name: '无线 AP', icon: 'wifi',     color: '#3f51b5', showInSidebar: true, order: 13 },
-  camera:   { name: '摄像头',  icon: 'camera',   color: '#607d8b', showInSidebar: true, order: 14 },
-  area:     { name: '区域标记', icon: 'area',     color: '#4a90e2', showInSidebar: true, order: 15 },
-  other:    { name: '其他',    icon: 'other',    color: '#9e9e9e', showInSidebar: true, order: 16 }
+  person:    { name: '人员信息', icon: 'person',    color: '#4a90e2', group: 'spaces',     showInSidebar: true, order: 1 },
+  seat:      { name: '工位编号', icon: 'seat',      color: '#58a6ff', group: 'spaces',     showInSidebar: true, order: 2 },
+  reception: { name: '前台接待', icon: 'reception', color: '#3ecf8e', group: 'spaces',     showInSidebar: true, order: 3 },
+  meeting:   { name: '会议室',   icon: 'meeting',   color: '#e0b25b', group: 'facilities', showInSidebar: true, order: 4 },
+  area:      { name: '高亮区域', icon: 'area',      color: '#e0b25b', group: 'facilities', showInSidebar: true, order: 5 },
+  printer:   { name: '打印机',   icon: 'printer',   color: '#8b5cf6', group: 'iot',        showInSidebar: true, order: 6 },
+  shredder:  { name: '碎纸机',   icon: 'shredder',  color: '#f87171', group: 'iot',        showInSidebar: true, order: 7 },
+  wifi:      { name: '无线 AP',  icon: 'wifi',      color: '#38bdf8', group: 'iot',        showInSidebar: true, order: 8 },
+  camera:    { name: '监控点位', icon: 'camera',    color: '#94a3b8', group: 'iot',        showInSidebar: true, order: 9 },
+  server:    { name: '机房机柜', icon: 'server',    color: '#c084fc', group: 'iot',        showInSidebar: true, order: 10 },
+  screen:    { name: '大屏幕',   icon: 'screen',    color: '#22d3ee', group: 'iot',        showInSidebar: true, order: 11 },
+  tv:        { name: '电视',     icon: 'tv',        color: '#60a5fa', group: 'iot',        showInSidebar: true, order: 12 },
+  console:   { name: '控制台',   icon: 'console',   color: '#f59e0b', group: 'iot',        showInSidebar: true, order: 13 },
+  water:     { name: '饮水机',   icon: 'water',     color: '#38bdf8', group: 'facilities', showInSidebar: true, order: 14 },
+  coffee:    { name: '咖啡机',   icon: 'coffee',    color: '#d97706', group: 'facilities', showInSidebar: true, order: 15 },
+  icemaker:  { name: '制冰机',   icon: 'icemaker',  color: '#7dd3fc', group: 'facilities', showInSidebar: true, order: 16 },
+  snacks:    { name: '零食台',   icon: 'snacks',    color: '#fbbf24', group: 'facilities', showInSidebar: true, order: 17 },
+  other:     { name: '其他点位', icon: 'other',     color: '#9ca3af', group: 'facilities', showInSidebar: true, order: 18 }
 };
 
 const DEFAULT_CATEGORIES = {

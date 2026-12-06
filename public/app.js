@@ -1,1898 +1,2267 @@
-// Map state
+'use strict';
+
+// ============================================================================
+// State
+// ============================================================================
 let mapData = null;
 let markers = [];
+let iconTypes = {};
+let tagGroupsData = [];
+let publicViews = [];
+let currentView = null;
+let globalMarkerSizeMultiplier = 1.0;
+
+// Camera & Physics State
 let scale = 1;
 let translateX = 0;
 let translateY = 0;
-// 初始 fit-to-screen 时的缩放比例, 用作标记"屏幕尺寸"基准.
-// 标记使用反向缩放 (1/scale 倍), 在任意缩放下都保持稳定的屏幕像素尺寸,
-// 避免高分辨率地图下默认显示过小、缩放后又过大的问题.
+let targetScale = 1;
+let targetX = 0;
+let targetY = 0;
 let baseScale = 1;
-// 全局前台标记尺寸倍数 (来自 settings.markerSizeMultiplier)
-let globalMarkerSizeMultiplier = 1.0;
 
-// XSS Protection
-function escapeHtml(text) {
-    if (!text) return text;
-    return String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-}
+// Inertia / Velocity
 let isDragging = false;
-let startX = 0;
-let startY = 0;
-let hiddenCategories = new Set(); // categories that are hidden
-let expandedCategories = new Set(); // categories with expanded marker lists
-let showMarkers = true; // 标记显示开关
+let dragMoved = false;
+let dragStartPointerX = 0;
+let dragStartPointerY = 0;
+let dragOriginX = 0;
+let dragOriginY = 0;
+let dragSamples = [];
+let velX = 0;
+let velY = 0;
+let isInertiaActive = false;
+let flyAnim = null;
+let cameraRafId = null;
+let lastFrameTime = 0;
 
-// DOM elements
+// Touch pinch
+let touchStartDist = 0;
+let touchStartScale = 1;
+
+// Filter & UI State
+const hiddenCategories = new Set();
+const hiddenTagGroups = new Set();
+let activeRoleFilter = 'all'; // 'all' | 'spaces' | 'iot' | 'zones'
+let showAllMarkers = true;
+let showMarkerLabels = true;
+let blueprintDark = false;
+let activeMarkerId = null;
+let activeRightTab = 'directory';
+
+// Cached DOM References
+const markerElsById = new Map();
+const markerLabelMetaById = new Map();
+let zoneChildrenMap = new Map();
+let markerParentZonesMap = new Map();
+
+// DOM Elements
+const workbench = document.getElementById('workbench');
 const mapWrapper = document.getElementById('mapWrapper');
 const mapImage = document.getElementById('mapImage');
 const mapImg = document.getElementById('mapImg');
 const markersContainer = document.getElementById('markers');
 const emptyState = document.getElementById('emptyState');
 const zoomControls = document.getElementById('zoomControls');
-const categoriesContainer = document.getElementById('categories');
-const markerModal = document.getElementById('markerModal');
-const modalTitle = document.getElementById('modalTitle');
-const modalBody = document.getElementById('modalBody');
-const closeModal = document.getElementById('closeModal');
-const sidebar = document.getElementById('sidebar');
-const sidebarToggle = document.getElementById('sidebarToggle');
+const zoomLevelBtn = document.getElementById('resetZoom');
+const visibleCounter = document.getElementById('visibleCounter');
+const categoriesContainer = document.getElementById('categoriesContainer');
+const directoryList = document.getElementById('directoryList');
+const directorySummary = document.getElementById('directorySummary');
+const zonesList = document.getElementById('zonesList');
 const searchInput = document.getElementById('searchInput');
+const searchClearBtn = document.getElementById('searchClearBtn');
 const searchResults = document.getElementById('searchResults');
+const markerPopup = document.getElementById('markerPopup');
+const popupArrow = document.getElementById('popupArrow');
+const popupCatIcon = document.getElementById('popupCatIcon');
+const popupTitle = document.getElementById('popupTitle');
+const popupBody = document.getElementById('popupBody');
+const popupFooter = document.getElementById('popupFooter');
+const popupCenterBtn = document.getElementById('popupCenterBtn');
+const popupCopyLinkBtn = document.getElementById('popupCopyLinkBtn');
+const popupEditLink = document.getElementById('popupEditLink');
+const popupCloseBtn = document.getElementById('popupCloseBtn');
+const toastBanner = document.getElementById('toastBanner');
 
-
-// SVG Icons Library (Synced with Admin)
-const SVG_ICONS = {
-    printer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>`,
-    shredder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="10" rx="1"/><path d="M6 12v2m4-2v2m4-2v2m4-2v2M6 18v3m4-3v3m4-3v3m4-3v3"/></svg>`,
-    tv: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>`,
-    screen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`,
-    server: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`,
-    console: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8l4 4-4 4M12 16h6"/></svg>`,
-    icemaker: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18M7 7l10 10M17 7L7 17"/></svg>`,
-    water: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/></svg>`,
-    snacks: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>`,
-    person: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5.5 21v-2a7.5 7.5 0 0115 0v2"/></svg>`,
-    meeting: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>`,
-    coffee: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg>`,
-    area: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 18L6 6l11-2 4 8-7 8z"/><path d="M8 15l4-6 5 4"/></svg>`,
-    other: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
-    wifi: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a10 10 0 0 0 0 13"/><path d="M18.5 5.5a10 10 0 0 1 0 13"/></svg>`,
-    camera: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`
-};
+const SVG_ICONS = window.SVG_ICONS || {};
 
 const ARROW_PRESETS = {
-    solid: '0,15 70,15 70,0 100,50 70,100 70,85 0,85',
-    thin: '0,40 70,40 70,15 100,50 70,85 70,60 0,60',
-    double: '0,50 15,15 35,15 35,0 65,0 65,15 85,15 100,50 85,85 65,85 65,100 35,100 35,85 15,85'
+  solid: '0,15 70,15 70,0 100,50 70,100 70,85 0,85',
+  thin: '0,40 70,40 70,15 100,50 70,85 70,60 0,60',
+  double: '0,50 15,15 35,15 35,0 65,0 65,15 85,15 100,50 85,85 65,85 65,100 35,100 35,85 15,85'
 };
 
+const ROLE_PEOPLE_CATS = new Set(['person', 'seat', 'reception']);
+const ROLE_DEVICE_CATS = new Set([
+  'printer', 'shredder', 'wifi', 'camera', 'server', 'screen', 'tv', 'console',
+  'water', 'coffee', 'icemaker', 'snacks', 'light', 'climate', 'sensor', 'lock', 'plug', 'curtain', 'speaker', 'hub'
+]);
+
+const GROUP_LABELS = {
+  spaces: '人员与空间',
+  iot: '网络与办公设备',
+  facilities: '公共设施与区域'
+};
+
+// ============================================================================
+// Utilities
+// ============================================================================
+function escapeHtml(text) {
+  if (text === null || text === undefined) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function showToast(msg) {
+  if (!toastBanner) return;
+  toastBanner.textContent = msg;
+  toastBanner.classList.add('show');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => {
+    toastBanner.classList.remove('show');
+  }, 2400);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function getMarkerDisplayName(m) {
+  if (!m) return '';
+  if (m.type === 'text') return m.content || m.label || '文字标注';
+  if (m.type === 'fill') return m.label || m.textContent || '联动区域';
+  if (m.type === 'shape') {
+    const shapeNames = { rect: '矩形', circle: '圆形', arrow: '箭头' };
+    return m.label || (shapeNames[m.shape] || '形状标注');
+  }
+  return m.label || '未命名点位';
+}
+
+function getCategoryMeta(catKey) {
+  return (iconTypes && iconTypes[catKey]) || (iconTypes && iconTypes.other) || {
+    name: '其他',
+    icon: 'other',
+    color: '#9ca3af',
+    bgColor: '#1f242d',
+    textColor: '#f3f4f6'
+  };
+}
+
+function renderCategoryIconHtml(catKey) {
+  const cat = getCategoryMeta(catKey);
+  if (cat.imageUrl) {
+    return `<img src="${escapeHtml(cat.imageUrl)}" alt="">`;
+  }
+  const svg = SVG_ICONS[cat.icon] || SVG_ICONS.other || '';
+  const color = cat.color || '#e0b25b';
+  return `<span style="color:${escapeHtml(color)};display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;">${svg}</span>`;
+}
+
+function getStatusLabel(status) {
+  const map = {
+    online: '在线 · 正常',
+    busy: '使用中',
+    offline: '离线',
+    maintenance: '待维护'
+  };
+  return map[status] || '';
+}
+
+// ============================================================================
+// Geometry & Spatial Zone Containment
+// ============================================================================
 function computePolygonBBox(points) {
-    if (!Array.isArray(points) || points.length === 0) return null;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    points.forEach(point => {
-        if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) return;
-        const x = Number(point.x);
-        const y = Number(point.y);
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-    });
-    if (minX === Infinity) return null;
-    return {
-        minX,
-        minY,
-        maxX,
-        maxY,
-        width: Math.max(1, maxX - minX),
-        height: Math.max(1, maxY - minY),
-        centerX: (minX + maxX) / 2,
-        centerY: (minY + maxY) / 2
-    };
+  if (!Array.isArray(points) || points.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (!p || !Number.isFinite(Number(p.x)) || !Number.isFinite(Number(p.y))) continue;
+    const x = Number(p.x);
+    const y = Number(p.y);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (minX === Infinity) return null;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2
+  };
 }
 
 function sanitizeFillPoints(points) {
-    if (!Array.isArray(points)) return [];
-    return points
-        .map(point => ({ x: Number(point && point.x), y: Number(point && point.y) }))
-        .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+  if (!Array.isArray(points)) return [];
+  return points
+    .map(p => ({ x: Number(p && p.x), y: Number(p && p.y) }))
+    .filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
 }
 
 function getFillTextLayout(bbox, position) {
-    const parts = String(position || 'center').split('-');
-    const vertical = parts[0] || 'center';
-    const horizontal = parts[1] || 'center';
-    let x = bbox.centerX;
-    let y = bbox.centerY;
-    let textAnchor = 'middle';
-    let dominantBaseline = 'middle';
+  const parts = String(position || 'center').split('-');
+  const vertical = parts[0] || 'center';
+  const horizontal = parts[1] || 'center';
+  let x = bbox.centerX;
+  let y = bbox.centerY;
+  let textAnchor = 'middle';
+  let dominantBaseline = 'middle';
 
-    if (vertical === 'top') {
-        y = bbox.minY - 6;
-        dominantBaseline = 'auto';
-    } else if (vertical === 'bottom') {
-        y = bbox.maxY + 6;
-        dominantBaseline = 'hanging';
-    }
-    if (horizontal === 'left') {
-        x = bbox.minX;
-        textAnchor = 'start';
-    } else if (horizontal === 'right') {
-        x = bbox.maxX;
-        textAnchor = 'end';
-    }
-    return { x, y, textAnchor, dominantBaseline };
+  if (vertical === 'top') {
+    y = bbox.minY - 6;
+    dominantBaseline = 'auto';
+  } else if (vertical === 'bottom') {
+    y = bbox.maxY + 6;
+    dominantBaseline = 'hanging';
+  }
+  if (horizontal === 'left') {
+    x = bbox.minX;
+    textAnchor = 'start';
+  } else if (horizontal === 'right') {
+    x = bbox.maxX;
+    textAnchor = 'end';
+  }
+  return { x, y, textAnchor, dominantBaseline };
 }
 
+function pointInPolygon(px, py, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x;
+    const yi = polygon[i].y;
+    const xj = polygon[j].x;
+    const yj = polygon[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function getZoneWorldPolygon(zoneMarker) {
+  const pts = sanitizeFillPoints(zoneMarker.points);
+  if (pts.length < 3) return [];
+  const factor = (zoneMarker.scale || 1.0) * (globalMarkerSizeMultiplier || 1.0);
+  const rotRad = ((zoneMarker.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  return pts.map(p => {
+    const sx = p.x * factor;
+    const sy = p.y * factor;
+    return {
+      x: zoneMarker.x + (sx * cos - sy * sin),
+      y: zoneMarker.y + (sx * sin + sy * cos)
+    };
+  });
+}
+
+function rebuildSpatialLinks() {
+  zoneChildrenMap = new Map();
+  markerParentZonesMap = new Map();
+
+  const fillZones = markers.filter(m => m.type === 'fill');
+  const markerById = new Map(markers.map(m => [String(m.id), m]));
+
+  for (const zone of fillZones) {
+    const poly = getZoneWorldPolygon(zone);
+    const children = new Set();
+
+    // Explicit manual links
+    if (Array.isArray(zone.linkedMarkerIds)) {
+      for (const lid of zone.linkedMarkerIds) {
+        const target = markerById.get(String(lid));
+        if (target && target.id !== zone.id) children.add(target);
+      }
+    }
+
+    // Automatic spatial containment
+    if (poly.length >= 3) {
+      for (const candidate of markers) {
+        if (candidate.id === zone.id || candidate.type === 'fill') continue;
+        if (pointInPolygon(candidate.x, candidate.y, poly)) {
+          children.add(candidate);
+        }
+      }
+    }
+
+    const childList = Array.from(children);
+    zoneChildrenMap.set(String(zone.id), childList);
+    for (const child of childList) {
+      const cid = String(child.id);
+      if (!markerParentZonesMap.has(cid)) markerParentZonesMap.set(cid, []);
+      markerParentZonesMap.get(cid).push(zone);
+    }
+  }
+}
+
+// ============================================================================
+// SVG Builders (Preserved + Shared)
+// ============================================================================
 function buildShapeSvg(marker) {
-    const shape = marker.shape || 'rect';
-    const fill = marker.fillColor || '#4a90e2ff';
-    const stroke = marker.strokeColor || '#222222ff';
-    const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
-    if (shape === 'circle') {
-        return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><ellipse cx="50" cy="50" rx="50" ry="50" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"></ellipse></svg>`;
-    }
-    if (shape === 'arrow') {
-        const points = ARROW_PRESETS[marker.arrowStyle || 'solid'] || ARROW_PRESETS.solid;
-        const anchor = marker.anchor || 'tip';
-        const transform = anchor === 'tip' ? 'translate(-50,0)' : anchor === 'tail' ? 'translate(50,0)' : '';
-        return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible"><g transform="${transform}"><polygon points="${points}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polygon></g></svg>`;
-    }
-    return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" y="0" width="100" height="100" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"></rect></svg>`;
+  const shape = marker.shape || 'rect';
+  const fill = marker.fillColor || '#4a90e2ff';
+  const stroke = marker.strokeColor || '#222222ff';
+  const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
+  if (shape === 'circle') {
+    return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><ellipse cx="50" cy="50" rx="50" ry="50" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"></ellipse></svg>`;
+  }
+  if (shape === 'arrow') {
+    const points = ARROW_PRESETS[marker.arrowStyle || 'solid'] || ARROW_PRESETS.solid;
+    const anchor = marker.anchor || 'tip';
+    const transform = anchor === 'tip' ? 'translate(-50,0)' : anchor === 'tail' ? 'translate(50,0)' : '';
+    return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible"><g transform="${transform}"><polygon points="${points}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polygon></g></svg>`;
+  }
+  return `<svg class="shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" y="0" width="100" height="100" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"></rect></svg>`;
 }
 
 function buildFillMarkerSvg(marker) {
-    const points = sanitizeFillPoints(marker.points);
-    const bbox = computePolygonBBox(points);
-    if (!bbox || points.length < 3) return '';
-    const pointString = points.map(point => `${point.x.toFixed(3)},${point.y.toFixed(3)}`).join(' ');
-    const fill = marker.fillColor || '#4a90e280';
-    const stroke = marker.strokeColor || '#222222ff';
-    const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
-    const content = marker.textContent || marker.label || '';
-    const fontSize = marker.fontSize || 16;
-    const textColor = marker.textColor || '#222222ff';
-    const layout = getFillTextLayout(bbox, marker.textPosition);
-    const viewBox = `${bbox.minX} ${bbox.minY} ${bbox.width} ${bbox.height}`;
-    const text = content
-        ? `<text x="${layout.x}" y="${layout.y}" text-anchor="${layout.textAnchor}" dominant-baseline="${layout.dominantBaseline}" fill="${textColor}" font-size="${fontSize}" font-weight="600" style="paint-order:stroke;stroke:#fff;stroke-opacity:.85;stroke-width:3px;stroke-linejoin:round;pointer-events:none;user-select:none">${escapeHtml(content)}</text>`
-        : '';
-    return `<svg class="fill-svg" viewBox="${viewBox}" preserveAspectRatio="none" style="overflow:visible"><polygon points="${pointString}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polygon>${text}</svg>`;
+  const points = sanitizeFillPoints(marker.points);
+  const bbox = computePolygonBBox(points);
+  if (!bbox || points.length < 3) return '';
+  const pointString = points.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ');
+  const fill = marker.fillColor || '#e0b25b28';
+  const stroke = marker.strokeColor || '#e0b25bcc';
+  const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
+  const content = marker.textContent || marker.label || '';
+  const fontSize = marker.fontSize || 16;
+  const textColor = marker.textColor || '#e0b25bff';
+  const layout = getFillTextLayout(bbox, marker.textPosition);
+  const viewBox = `${bbox.minX} ${bbox.minY} ${bbox.width} ${bbox.height}`;
+  const text = content
+    ? `<text x="${layout.x}" y="${layout.y}" text-anchor="${layout.textAnchor}" dominant-baseline="${layout.dominantBaseline}" fill="${textColor}" font-size="${fontSize}" font-weight="600" style="paint-order:stroke;stroke:#111419;stroke-opacity:.85;stroke-width:3.5px;stroke-linejoin:round;pointer-events:none;user-select:none">${escapeHtml(content)}</text>`
+    : '';
+  return `<svg class="fill-svg" viewBox="${viewBox}" preserveAspectRatio="none" style="overflow:visible"><polygon points="${pointString}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polygon>${text}</svg>`;
 }
 
-let iconTypes = {};
-let currentView = null; // Global view state for Multi-View feature
-
-let tagGroupsData = []; // Custom tag groups
-
-// Initialize
+// ============================================================================
+// Data Loading & Initialization
+// ============================================================================
 async function init() {
-    await loadViewConfig();
-    await loadSettings();
-    await loadIconTypes();
-    await loadTagGroups();
-    await loadMap();
-    await loadMarkers();
-    setupEventListeners();
-    renderCategories(); // Call after all data is loaded
+  restoreLocalPreferences();
+  await Promise.all([
+    loadViewConfig(),
+    loadPublicViews(),
+    loadSettings(),
+    loadIconTypes(),
+    loadTagGroups()
+  ]);
+  await loadMap();
+  await loadMarkers();
+  setupEventListeners();
+  setupExportButton();
+  renderViewSwitcher();
+  renderSidebarAndDirectory();
+  applyDeepLinkIfPresent();
 }
 
-async function loadTagGroups() {
-    try {
-        const response = await fetch('/api/tag-groups');
-        if (response.ok) {
-            tagGroupsData = await response.json();
-        }
-    } catch (e) {
-        console.error('Failed to load tag groups:', e);
-    }
+function restoreLocalPreferences() {
+  try {
+    const savedLabels = localStorage.getItem('im_show_labels');
+    if (savedLabels !== null) showMarkerLabels = savedLabels !== 'false';
+    const savedBlueprint = localStorage.getItem('im_blueprint_dark');
+    if (savedBlueprint !== null) blueprintDark = savedBlueprint === 'true';
+  } catch (_) {}
+
+  const labelsSwitch = document.getElementById('toggleLabelsSwitch');
+  const bpSwitch = document.getElementById('toggleBlueprintSwitch');
+  if (labelsSwitch) labelsSwitch.checked = showMarkerLabels;
+  if (bpSwitch) bpSwitch.checked = blueprintDark;
+  markersContainer.classList.toggle('hide-labels', !showMarkerLabels);
+  mapWrapper.classList.toggle('blueprint-dark', blueprintDark);
+
+  // Default collapse right panel on medium viewports (<1240px) so map gets breathing room
+  if (window.innerWidth < 1240 && window.innerWidth >= 1024) {
+    workbench.classList.add('right-collapsed');
+    updateCollapseTabLabels();
+  }
 }
 
 async function loadViewConfig() {
-    const route = window.location.pathname.replace(/^\/|\/$/g, '');
-    if (route && route !== 'admin') {
-        // Custom view path (e.g. /cctv)
-        try {
-            const response = await fetch('/api/view/' + route);
-            if (response.ok) {
-                currentView = await response.json();
-            } else {
-                console.warn('View not found, falling back to default map');
-            }
-        } catch (e) {
-            console.error('Failed to load view config:', e);
-        }
-    } else if (!route) {
-        // Root path — check if a main view is configured
-        try {
-            const response = await fetch('/api/view/__main__');
-            if (response.ok) {
-                currentView = await response.json();
-            }
-            // If 404, currentView stays null — show all markers
-        } catch (e) {
-            // Network error — show all markers
-        }
+  const route = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (route && route !== 'admin') {
+    try {
+      const resp = await fetch('/api/view/' + encodeURIComponent(route));
+      if (resp.ok) currentView = await resp.json();
+    } catch (e) {
+      console.error('Failed to load view config:', e);
     }
+  } else if (!route) {
+    try {
+      const resp = await fetch('/api/view/__main__');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.id) currentView = data;
+      }
+    } catch (_) {}
+  }
 }
 
-// Load Settings
+async function loadPublicViews() {
+  try {
+    const resp = await fetch('/api/views/public');
+    if (resp.ok) publicViews = await resp.json();
+  } catch (_) {
+    publicViews = [];
+  }
+}
+
+function renderViewSwitcher() {
+  const container = document.getElementById('viewSwitcher');
+  if (!container) return;
+  if (!publicViews || publicViews.length === 0) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const currentRoute = window.location.pathname.replace(/^\/|\/$/g, '');
+  const isAllActive = !currentRoute && !currentView;
+
+  let html = `<a href="/" class="view-tab ${isAllActive ? 'active' : ''}">全部视图</a>`;
+  for (const v of publicViews) {
+    const isActive = (currentView && currentView.route === v.route) || currentRoute === v.route;
+    html += `<a href="/${escapeHtml(v.route)}" class="view-tab ${isActive ? 'active' : ''}">${escapeHtml(v.name)}</a>`;
+  }
+  container.innerHTML = html;
+}
+
 async function loadSettings() {
-    try {
-        const response = await fetch('/api/settings');
-        const settings = await response.json();
-
-        if (settings.title) {
-            document.getElementById('headerTitle').textContent = settings.title;
-            document.title = settings.title;
-        }
-
-        // 全局标记尺寸倍数, 默认 1.0
-        if (settings.markerSizeMultiplier !== undefined && settings.markerSizeMultiplier !== null) {
-            globalMarkerSizeMultiplier = settings.markerSizeMultiplier;
-        }
-
-        if (settings.logoUrl) {
-            const logoImg = document.getElementById('headerLogo');
-            const defaultIcon = document.getElementById('defaultLogoIcon');
-            logoImg.src = settings.logoUrl;
-            logoImg.style.display = 'block';
-            defaultIcon.style.display = 'none';
-        }
-    } catch (error) {
-        console.error('Failed to load settings:', error);
+  try {
+    const resp = await fetch('/api/settings');
+    if (!resp.ok) return;
+    const settings = await resp.json();
+    if (settings.title) {
+      document.getElementById('headerTitle').textContent = settings.title;
+      document.title = settings.title;
     }
+    if (settings.markerSizeMultiplier !== undefined && settings.markerSizeMultiplier !== null) {
+      globalMarkerSizeMultiplier = settings.markerSizeMultiplier;
+    }
+    if (settings.logoUrl) {
+      const logoImg = document.getElementById('headerLogo');
+      const defaultIcon = document.getElementById('defaultLogoIcon');
+      logoImg.src = settings.logoUrl;
+      logoImg.style.display = 'block';
+      if (defaultIcon) defaultIcon.style.display = 'none';
+    }
+  } catch (e) {
+    console.error('Failed to load settings:', e);
+  }
 }
 
-// Load icon types
 async function loadIconTypes() {
-    try {
-        const response = await fetch('/api/icon-types');
-        if (response.ok) {
-            iconTypes = await response.json();
-        }
-    } catch (error) {
-        console.error('Failed to load icon types:', error);
-    }
+  try {
+    const resp = await fetch('/api/icon-types');
+    if (resp.ok) iconTypes = await resp.json();
+  } catch (e) {
+    console.error('Failed to load icon types:', e);
+  }
 }
 
-// Load map (unchanged)
+async function loadTagGroups() {
+  try {
+    const resp = await fetch('/api/tag-groups');
+    if (resp.ok) tagGroupsData = await resp.json();
+  } catch (e) {
+    console.error('Failed to load tag groups:', e);
+  }
+}
+
 async function loadMap() {
-    try {
-        const response = await fetch('/api/map');
-        mapData = await response.json();
-
-        if (mapData.imageUrl) {
-            mapImg.src = mapData.imageUrl;
-            mapImg.style.display = 'block';
-            emptyState.style.display = 'none';
-            zoomControls.style.display = 'flex';
-
-            mapImg.onload = () => {
-                centerMap();
-                renderMarkers(); // Re-render markers once image dimensions are known
-            };
+  try {
+    const resp = await fetch('/api/map');
+    mapData = await resp.json();
+    if (mapData && mapData.imageUrl) {
+      mapImg.src = mapData.imageUrl;
+      mapImg.style.display = 'block';
+      emptyState.style.display = 'none';
+      zoomControls.style.display = 'flex';
+      await new Promise((resolve) => {
+        if (mapImg.complete && mapImg.naturalWidth > 0) {
+          resolve();
         } else {
-            emptyState.style.display = 'flex';
-            zoomControls.style.display = 'none';
+          mapImg.onload = () => resolve();
+          mapImg.onerror = () => resolve();
         }
-    } catch (error) {
-        console.error('Failed to load map:', error);
+      });
+      centerMapImmediate();
+    } else {
+      emptyState.style.display = 'flex';
+      zoomControls.style.display = 'none';
     }
+  } catch (e) {
+    console.error('Failed to load map:', e);
+  }
 }
 
+async function loadMarkers() {
+  try {
+    const resp = await fetch('/api/markers');
+    let allMarkers = await resp.json();
+    if (currentView) {
+      const hasCats = currentView.categories && currentView.categories.length > 0;
+      const hasTg = currentView.tagGroupMarkerIds && currentView.tagGroupMarkerIds.length > 0;
+      if (hasCats || hasTg) {
+        const catSet = new Set(currentView.categories || []);
+        const tgSet = new Set(currentView.tagGroupMarkerIds || []);
+        allMarkers = allMarkers.filter(m => {
+          const matchCat = hasCats && catSet.has(m.category || 'other');
+          const matchTg = hasTg && tgSet.has(m.id);
+          return matchCat || matchTg;
+        });
+      }
+    }
+    markers = allMarkers;
+    rebuildSpatialLinks();
+    renderMarkers();
+  } catch (e) {
+    console.error('Failed to load markers:', e);
+  }
+}
 
+// ============================================================================
+// Smooth Camera Engine (60fps+ Lerp + Inertial Pan + Fly-To)
+// ============================================================================
+function getFitCamera() {
+  const cw = mapWrapper.offsetWidth || window.innerWidth;
+  const ch = mapWrapper.offsetHeight || window.innerHeight;
+  const iw = mapImg.naturalWidth || 1024;
+  const ih = mapImg.naturalHeight || 1024;
+  const pad = window.innerWidth < 768 ? 0.92 : 0.88;
+  const fitScale = Math.min(cw / iw, ch / ih) * pad;
+  return {
+    scale: fitScale,
+    x: (cw - iw * fitScale) / 2,
+    y: (ch - ih * fitScale) / 2
+  };
+}
 
-// Show marker detail
-function showMarkerDetail(marker) {
-    // Helper function to convert line breaks to <br> tags
-    const nl2br = (str) => {
-        if (!str) return '';
-        return str.replace(/\n/g, '<br>');
-    };
+function centerMapImmediate() {
+  if (!mapImg.naturalWidth) return;
+  const fit = getFitCamera();
+  baseScale = fit.scale;
+  scale = targetScale = fit.scale;
+  translateX = targetX = fit.x;
+  translateY = targetY = fit.y;
+  isInertiaActive = false;
+  flyAnim = null;
+  applyCameraFrame();
+}
+
+function resetMapSmooth() {
+  if (!mapImg.naturalWidth) return;
+  const fit = getFitCamera();
+  baseScale = fit.scale;
+  flyToCamera(fit.scale, fit.x, fit.y, 420);
+}
+
+function flyToCamera(destScale, destX, destY, duration = 480, onDone = null) {
+  isInertiaActive = false;
+  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced || duration <= 0) {
+    scale = targetScale = destScale;
+    translateX = targetX = destX;
+    translateY = targetY = destY;
+    flyAnim = null;
+    applyCameraFrame();
+    if (onDone) onDone();
+    return;
+  }
+  flyAnim = {
+    fromScale: scale,
+    fromX: translateX,
+    fromY: translateY,
+    toScale: destScale,
+    toX: destX,
+    toY: destY,
+    startTime: performance.now(),
+    duration,
+    onDone
+  };
+  ensureCameraLoop();
+}
+
+function zoomAt(factor, clientX, clientY) {
+  flyAnim = null;
+  isInertiaActive = false;
+  const minS = Math.max(0.08, baseScale * 0.35);
+  const newScale = clamp(targetScale * factor, minS, 6);
+
+  if (clientX !== undefined && clientY !== undefined) {
+    const rect = mapWrapper.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const ratio = newScale / targetScale;
+    targetX = mx - (mx - targetX) * ratio;
+    targetY = my - (my - targetY) * ratio;
+  }
+  // When clientX/clientY is omitted (+/- buttons), keep top-left map anchor fixed (transform-origin: 0 0)
+  targetScale = newScale;
+  ensureCameraLoop();
+}
+
+function ensureCameraLoop() {
+  if (cameraRafId !== null) return;
+  lastFrameTime = performance.now();
+  cameraRafId = requestAnimationFrame(stepCamera);
+}
+
+function stepCamera(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+  lastFrameTime = now;
+  let keepRunning = false;
+
+  if (flyAnim) {
+    const elapsed = now - flyAnim.startTime;
+    const p = Math.min(1, elapsed / flyAnim.duration);
+    // Cubic ease-out for responsive Mapbox feel
+    const t = 1 - Math.pow(1 - p, 3);
+    scale = targetScale = flyAnim.fromScale + (flyAnim.toScale - flyAnim.fromScale) * t;
+    translateX = targetX = flyAnim.fromX + (flyAnim.toX - flyAnim.fromX) * t;
+    translateY = targetY = flyAnim.fromY + (flyAnim.toY - flyAnim.fromY) * t;
+
+    if (p < 1) {
+      keepRunning = true;
+    } else {
+      const done = flyAnim.onDone;
+      flyAnim = null;
+      if (done) done();
+    }
+  } else if (isInertiaActive && !isDragging) {
+    const decay = Math.exp(-dt * 6.8);
+    velX *= decay;
+    velY *= decay;
+    translateX += velX * dt * 1000;
+    translateY += velY * dt * 1000;
+    targetX = translateX;
+    targetY = translateY;
+    if (Math.hypot(velX, velY) > 0.015) {
+      keepRunning = true;
+    } else {
+      isInertiaActive = false;
+      velX = 0;
+      velY = 0;
+    }
+  } else if (!isDragging) {
+    const alpha = 1 - Math.exp(-dt * 20);
+    const ds = Math.abs(targetScale - scale);
+    const dx = Math.abs(targetX - translateX);
+    const dy = Math.abs(targetY - translateY);
+    if (ds > 0.0004 || dx > 0.25 || dy > 0.25) {
+      scale += (targetScale - scale) * alpha;
+      translateX += (targetX - translateX) * alpha;
+      translateY += (targetY - translateY) * alpha;
+      keepRunning = true;
+    } else {
+      scale = targetScale;
+      translateX = targetX;
+      translateY = targetY;
+    }
+  }
+
+  applyCameraFrame();
+
+  if (keepRunning) {
+    cameraRafId = requestAnimationFrame(stepCamera);
+  } else {
+    cameraRafId = null;
+  }
+}
+
+function applyCameraFrame() {
+  mapImage.style.transform = `translate3d(${translateX}px, ${translateY}px, 0) scale(${scale})`;
+  if (zoomLevelBtn) {
+    zoomLevelBtn.textContent = Math.round(scale * 100) + '%';
+  }
+  updateMarkerTransforms();
+  updatePopupPosition();
+}
+
+// ============================================================================
+// Marker Rendering & O(1) Transform Updates
+// ============================================================================
+const MARKER_BASE_SIZE = 24;
+const MARKER_FONT_BASE = 12;
+
+function isMarkerVisibleByFilter(marker) {
+  if (!showAllMarkers) return false;
+
+  // Role segmented filter
+  if (activeRoleFilter === 'people') {
+    if (marker.type === 'fill' || marker.type === 'shape') return false;
+    if (!ROLE_PEOPLE_CATS.has(marker.category)) return false;
+  } else if (activeRoleFilter === 'devices') {
+    if (marker.type === 'fill' || marker.type === 'shape') return false;
+    if (!ROLE_DEVICE_CATS.has(marker.category)) return false;
+  } else if (activeRoleFilter === 'areas') {
+    if (marker.type !== 'fill' && marker.type !== 'shape' && marker.category !== 'area' && marker.category !== 'meeting') return false;
+  }
+
+  // Category filter
+  const cat = marker.category || 'other';
+  if (hiddenCategories.has(cat)) return false;
+
+  // Tag group filter (only hide if marker belongs to tag groups and ALL its groups are hidden)
+  if (hiddenTagGroups.size > 0) {
+    const memberGroups = tagGroupsData.filter(g => (g.markerIds || []).includes(marker.id));
+    if (memberGroups.length > 0 && memberGroups.every(g => hiddenTagGroups.has(g.id))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function renderMarkers() {
+  markersContainer.innerHTML = '';
+  markerElsById.clear();
+  markerLabelMetaById.clear();
+
+  const frag = document.createDocumentFragment();
+
+  for (const marker of markers) {
+    const markerEl = document.createElement('div');
+    const cat = marker.category || 'other';
+    markerEl.dataset.markerId = marker.id;
+    markerEl.style.zIndex = String(parseInt(marker.zIndex, 10) || (marker.type === 'fill' ? 1 : 10));
 
     if (marker.type === 'text') {
-        // 文字标记
-        modalTitle.textContent = marker.content || marker.label || '文字标记';
-
-        if (marker.details) {
-            // Render HTML content directly (from rich text editor)
-            modalBody.innerHTML = `<div style="line-height: 1.6;">${marker.details}</div>`;
-        } else {
-            modalBody.innerHTML = '<p style="color: var(--text-secondary);">暂无详细信息</p>';
-        }
+      markerEl.className = `marker marker-text-only ${cat}`;
+      const content = escapeHtml(marker.content || marker.label);
+      const textColor = marker.textColor || '#f2f4f8';
+      const bgColor = marker.bgColor || '#1d2129ee';
+      const borderColor = marker.borderColor || '#ffffff22';
+      const borderWidth = marker.borderWidth != null ? marker.borderWidth : 1;
+      const colorStyle = [
+        'width:100%',
+        'height:100%',
+        'box-sizing:border-box',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        `color:${textColor}`,
+        `background:${bgColor}`,
+        `border:${borderWidth}px solid ${borderColor}`
+      ].join(';');
+      markerEl.innerHTML = `<div class="text-label" style="${colorStyle}">${content}</div>`;
+    } else if (marker.type === 'shape') {
+      markerEl.className = `marker marker-shape ${cat}`;
+      markerEl.innerHTML = buildShapeSvg(marker);
+    } else if (marker.type === 'fill') {
+      markerEl.className = `marker marker-fill ${cat}`;
+      markerEl.innerHTML = buildFillMarkerSvg(marker);
     } else {
-        // 图标标记
-        const category = iconTypes[marker.category] || iconTypes.other;
+      markerEl.className = `marker ${cat}`;
+      const type = getCategoryMeta(cat);
+      const accentColor = type.color || '#e0b25b';
+      let iconContent;
+      if (type.imageUrl) {
+        iconContent = `<img src="${escapeHtml(type.imageUrl)}" alt="">`;
+      } else if (typeof window.buildMapGlyphSvg === 'function') {
+        iconContent = window.buildMapGlyphSvg(cat, type);
+      } else {
+        const svg = SVG_ICONS[type.icon] || SVG_ICONS.other || '';
+        iconContent = `<span style="color:${escapeHtml(accentColor)};display:flex;align-items:center;justify-content:center;width:100%;height:100%;">${svg}</span>`;
+      }
 
-        let iconDisplay;
-        if (category.imageUrl) {
-            iconDisplay = `<img src="${category.imageUrl}" style="width: 20px; height: 20px; vertical-align: middle;">`; // imageUrl is trusted for now
+      const showIcon = marker.showIcon !== false;
+      const showLabel = marker.showLabel !== false && !!marker.label;
+      const statusDot = marker.status && marker.status !== 'normal'
+        ? `<span class="marker-status-dot ${escapeHtml(marker.status)}"></span>`
+        : '';
 
-        } else {
-            const svg = SVG_ICONS[category.icon] || SVG_ICONS.other;
-            iconDisplay = `<span style="color: ${category.color}; display: inline-flex; width: 20px; height: 20px; vertical-align: middle;">${svg}</span>`;
-        }
-
-        modalTitle.textContent = marker.label;
-
-        // 只显示已填写的字段
-        let fields = [];
-        fields.push(`<p><strong>类型</strong> ${iconDisplay} ${category.name}</p>`);
-
-        // 详情(富文本) - 后台用所见即所得编辑器维护, 包含链接/加粗等格式.
-        // HTML 由登录管理员写入, 视为可信; 与文字标记共用同一字段语义.
-        if (marker.details && String(marker.details).trim()) {
-            fields.push(`<div class="marker-rich-details" style="line-height: 1.6; margin: 12px 0; padding: 12px 14px; background: var(--bg-light); border-radius: 8px; border-left: 3px solid var(--primary-color);">${marker.details}</div>`);
-        }
-
-        if (marker.description) {
-            fields.push(`<p><strong>描述</strong><br><span style="white-space: pre-wrap; line-height: 1.6;">${nl2br(escapeHtml(marker.description))}</span></p>`);
-        }
-        if (marker.department) {
-            fields.push(`<p><strong>部门</strong> ${escapeHtml(marker.department)}</p>`);
-        }
-        if (marker.phone) {
-            fields.push(`<p><strong>电话</strong> ${escapeHtml(marker.phone)}</p>`);
-        }
-        if (marker.email) {
-            fields.push(`<p><strong>邮箱</strong> ${escapeHtml(marker.email)}</p>`);
-        }
-
-        modalBody.innerHTML = fields.join('');
-    }
-
-    // 所有详情中的超链接都在新标签页打开, 避免覆盖地图主页面
-    modalBody.querySelectorAll('a').forEach(a => {
-        a.setAttribute('target', '_blank');
-        a.setAttribute('rel', 'noopener noreferrer');
-    });
-
-    markerModal.classList.add('active');
-}
-
-
-
-// Display search results
-function displaySearchResults(results, query) {
-    if (results.length === 0) {
-        searchResults.innerHTML = '<div class="search-no-results">未找到匹配的标记</div>';
-        searchResults.classList.add('active');
-        return;
-    }
-
-    searchResults.innerHTML = results.map(marker => {
-        const category = iconTypes[marker.category] || iconTypes.other;
-        const metaParts = [];
-        if (marker.department) metaParts.push(marker.department);
-        if (marker.phone) metaParts.push(marker.phone);
-
-        let iconHtml;
-        if (category.imageUrl) {
-            iconHtml = `<img src="${category.imageUrl}" style="width: 20px; height: 20px; object-fit: contain;">`;
-        } else {
-            const svg = (category && SVG_ICONS[category.icon]) ? SVG_ICONS[category.icon] : SVG_ICONS.other;
-            const color = (category && category.color) ? category.color : '#9e9e9e';
-            iconHtml = `<div style="color: ${color}; width: 20px; height: 20px;">${svg}</div>`;
-        }
-
-        return `
-            <div class="search-result-item" onclick="selectSearchResult('${marker.id}')">
-                <div class="search-result-icon">${iconHtml}</div>
-                <div class="search-result-content">
-                    <div class="search-result-title">${highlightText(marker.label, query)}</div>
-                    ${metaParts.length > 0 ? `<div class="search-result-meta">${metaParts.join(' · ')}</div>` : ''}
-                </div>
-            </div>
+      if (!showIcon && showLabel) {
+        markerEl.innerHTML = `
+          <div class="marker-pin-wrap">
+            <div class="marker-label-part">${escapeHtml(marker.label)}</div>
+          </div>
         `;
-    }).join('');
+      } else {
+        markerEl.innerHTML = `
+          <div class="marker-pin-wrap">
+            ${showLabel ? `<div class="marker-label-part">${escapeHtml(marker.label)}</div>` : ''}
+            <div class="marker-glyph">
+              ${showIcon ? iconContent : `<span style="width:10px;height:10px;border-radius:50%;background:${escapeHtml(accentColor)};border:1.5px solid #111419;display:block;"></span>`}
+              ${statusDot}
+            </div>
+          </div>
+        `;
+      }
 
-    searchResults.classList.add('active');
-}
-
-// Load markers (unchanged)
-async function loadMarkers() {
-    try {
-        const response = await fetch('/api/markers');
-        let allMarkers = await response.json();
-        
-        // Filter markers if a custom view is active
-        if (currentView && currentView.categories && currentView.categories.length > 0) {
-            allMarkers = allMarkers.filter(m => currentView.categories.includes(m.category || 'other'));
+      if (showLabel) {
+        const labelEl = markerEl.querySelector('.marker-label-part');
+        if (labelEl && typeof window.applyIconLabelStyle === 'function') {
+          window.applyIconLabelStyle(labelEl, marker, 1, !showIcon);
         }
-        
-        markers = allMarkers;
-        renderMarkers();
-        renderCategories(); // Update categories after markers are loaded
-    } catch (error) {
-        console.error('Failed to load markers:', error);
+        // Estimate label width in px without forcing DOM reflow per frame
+        const labelStr = String(marker.label || '');
+        let estW = 8;
+        for (let c = 0; c < labelStr.length; c++) {
+          estW += labelStr.charCodeAt(c) > 255 ? 12 : 7;
+        }
+        markerLabelMetaById.set(String(marker.id), {
+          w: Math.min(160, Math.max(28, estW)),
+          h: 16
+        });
+      }
     }
-}
 
-// Center map
-function centerMap() {
-    const containerWidth = mapWrapper.offsetWidth;
-    const containerHeight = mapWrapper.offsetHeight;
-    const imgWidth = mapImg.naturalWidth;
-    const imgHeight = mapImg.naturalHeight;
-
-    // Calculate scale to fit
-    const scaleX = containerWidth / imgWidth;
-    const scaleY = containerHeight / imgHeight;
-    scale = Math.min(scaleX, scaleY) * 0.9;
-    baseScale = scale;
-
-    // Center the image
-    translateX = (containerWidth - imgWidth * scale) / 2;
-    translateY = (containerHeight - imgHeight * scale) / 2;
-
-    updateTransform();
-}
-
-// requestAnimationFrame 节流: 拖拽/滚轮事件高频触发时,
-// 把多次 transform 更新合并到下一帧, 避免布局抖动
-let transformRafId = null;
-let transformDirty = false;
-function scheduleTransform() {
-    if (transformRafId !== null) return;
-    transformRafId = requestAnimationFrame(() => {
-        transformRafId = null;
-        if (!transformDirty) return;
-        transformDirty = false;
-        mapImage.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
-        const zoomLabel = document.getElementById('zoomLevel');
-        if (zoomLabel) zoomLabel.textContent = Math.round(scale * 100) + '%';
-        updateMarkerScales();
+    markerEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (dragMoved) return;
+      selectAndInspectMarker(marker, { fly: false });
     });
-}
 
-function updateTransform() {
-    transformDirty = true;
-    scheduleTransform();
-}
+    markerElsById.set(String(marker.id), markerEl);
+    frag.appendChild(markerEl);
+  }
 
-// 标记与地图等比缩放 (跟前台 / 后台 / 导出三处完全一致).
-// 公式: targetSize = BASE * markerScale * sizeMul * scale
-// 标记屏幕位置 = translateX/Y + marker.x/y * scale
-// 源图上不重叠的标记, 视觉上也不重叠 (因为是等比缩放).
-// 跟后台编辑器用同一套公式, 保证前/后/导出三方一致.
-const MARKER_BASE_SIZE = 32; // 与 CSS 中 .marker-icon-part 原始宽高一致
-const MARKER_FONT_BASE = 13; // 与 CSS 中 .marker-label-part 原始 font-size 一致
-// 不锁死最小像素, 标记严格按几何等比缩放. 之前锁死 MIN_VIS_PX=8 时,
-// 缩小地图会导致两个源图上分开但屏幕距离很小的 marker 互相入侵重叠.
-// 源图不重叠 → 屏幕也绝不重叠 (等比缩放).
+  markersContainer.appendChild(frag);
+  updateMarkerVisibility();
+  updateMarkerTransforms();
+}
 
 function updateMarkerTransforms() {
-    if (!mapImg.naturalWidth) return;
-    const sizeMul = globalMarkerSizeMultiplier || 1.0;
+  if (!mapImg.naturalWidth) return;
+  const sizeMul = globalMarkerSizeMultiplier || 1.0;
+  const zoomRatio = baseScale > 0 ? scale / baseScale : 1;
+  const screenPinScale = clamp(Math.pow(zoomRatio, 0.24), 0.86, 1.24);
 
-    for (let i = 0; i < markers.length; i++) {
-        const marker = markers[i];
-        const markerEl = markersContainer.querySelector(`.marker[data-marker-id="${CSS.escape(marker.id)}"]`);
-        if (!marker || !markerEl) continue;
+  const visibleIconBoxes = [];
+  const labelCandidates = [];
 
-        const markerScale = marker.scale || 1.0;
-        const rotation = marker.rotation || 0;
-        const isText = marker.type === 'text';
-        const isShape = marker.type === 'shape';
-        const isFill = marker.type === 'fill';
+  for (let i = 0; i < markers.length; i++) {
+    const marker = markers[i];
+    const idStr = String(marker.id);
+    const markerEl = markerElsById.get(idStr);
+    if (!markerEl) continue;
 
-        // 屏幕像素位置
-        const screenX = translateX + marker.x * scale;
-        const screenY = translateY + marker.y * scale;
-        markerEl.style.left = screenX + 'px';
-        markerEl.style.top = screenY + 'px';
+    const markerScale = marker.scale || 1.0;
+    const rotation = marker.rotation || 0;
+    const isText = marker.type === 'text';
+    const isShape = marker.type === 'shape';
+    const isFill = marker.type === 'fill';
 
-        if (isText || isShape || isFill) {
-            // 文字标记: 使用 100% 尺寸，通过 transform scale 整体进行等比缩放
-            if (isFill) {
-                const bbox = computePolygonBBox(sanitizeFillPoints(marker.points));
-                markerEl.style.width = ((bbox ? bbox.width : 100) * markerScale * sizeMul) + 'px';
-                markerEl.style.height = ((bbox ? bbox.height : 100) * markerScale * sizeMul) + 'px';
-            } else {
-                if (isText && !marker.width) {
-                    markerEl.style.width = 'max-content';
-                } else {
-                    const baseW = marker.width || (48 * markerScale);
-                    markerEl.style.width = (baseW * sizeMul) + 'px';
-                }
+    const screenX = translateX + marker.x * scale;
+    const screenY = translateY + marker.y * scale;
+    markerEl.style.left = screenX + 'px';
+    markerEl.style.top = screenY + 'px';
 
-                if (isText && !marker.height) {
-                    markerEl.style.height = 'max-content';
-                } else {
-                    const baseH = marker.height || (32 * markerScale);
-                    markerEl.style.height = (baseH * sizeMul) + 'px';
-                }
-            }
-
-            if (isText) {
-                const label = markerEl.querySelector('.text-label');
-                if (label) {
-                    const baseFontPx = (marker.fontSize || 14) * sizeMul;
-                    label.style.fontSize = baseFontPx + 'px';
-                }
-            }
-            markerEl.style.transformOrigin = 'center center';
-            markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
-        } else {
-            // 图标标记: 使用 100% 尺寸，通过 transform scale 整体进行等比缩放
-            const targetSize = MARKER_BASE_SIZE * markerScale * sizeMul;
-
-            const iconPart = markerEl.querySelector('.marker-icon-part');
-            if (iconPart) {
-                iconPart.style.width = targetSize + 'px';
-                iconPart.style.height = targetSize + 'px';
-            }
-            const labelPart = markerEl.querySelector('.marker-label-part');
-            if (labelPart) {
-                const fontPx = MARKER_FONT_BASE * (targetSize / MARKER_BASE_SIZE);
-                labelPart.style.fontSize = fontPx + 'px';
-                const hasIcon = !!iconPart;
-                labelPart.style.paddingLeft = (hasIcon ? 4 : 8) + 'px';
-                labelPart.style.paddingRight = '10px';
-            }
-            const capsule = markerEl.querySelector('.marker-capsule');
-            if (capsule) {
-                capsule.style.padding = '4px';
-                capsule.style.borderRadius = '30px';
-            }
-            markerEl.style.transformOrigin = 'center center';
-            markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
-        }
-    }
-}
-
-// 保留旧函数名以兼容其他调用
-function updateMarkerScales() {
-    updateMarkerTransforms();
-}
-
-// 保留旧函数名以兼容
-function updateMarkerPositions() {
-    updateMarkerScales();
-}
-
-// Render markers
-function renderMarkers() {
-    markersContainer.innerHTML = '';
-
-    markers.forEach((marker, index) => {
-        const markerEl = document.createElement('div');
-
-        // 不在这里设 left/top/width/height, 全部由 updateMarkerTransforms
-        // 在屏幕像素坐标下重新计算, 保证 SVG/文字按最终屏幕像素栅格化, 矢量清晰
-
-        // 判断是否是文字标记
-        if (marker.type === 'text') {
-            const textCat = marker.category || 'other';
-            markerEl.className = `marker marker-text-only ${textCat}${!showMarkers ? ' hidden' : ''}${hiddenCategories.has(textCat) ? ' category-hidden' : ''}`;
-            const content = escapeHtml(marker.content || marker.label);
-            // 同步编辑器里设的颜色 (8 位 hex 含 alpha, CSS 原生支持)
-            const textColor = marker.textColor || '';
-            const bgColor = marker.bgColor || '';
-            const borderColor = marker.borderColor || '';
-            const borderWidth = (marker.borderWidth != null) ? marker.borderWidth : 1;
-            const colorStyle = [
-                'width:100%',
-                'height:100%',
-                'box-sizing:border-box',
-                'display:flex',
-                'align-items:center',
-                'justify-content:center',
-                textColor ? `color:${textColor}` : '',
-                bgColor ? `background:${bgColor}` : '',
-                (borderColor || borderWidth) ? `border:${borderWidth}px solid ${borderColor || '#cccccc'}` : ''
-            ].filter(Boolean).join(';');
-            markerEl.innerHTML = `<div class="text-label" style="${colorStyle}">${content}</div>`;
-        } else if (marker.type === 'shape') {
-            const shapeCat = marker.category || 'other';
-            markerEl.className = `marker marker-shape ${shapeCat}${!showMarkers ? ' hidden' : ''}${hiddenCategories.has(shapeCat) ? ' category-hidden' : ''}`;
-            markerEl.innerHTML = buildShapeSvg(marker);
-        } else if (marker.type === 'fill') {
-            const fillCat = marker.category || 'other';
-            markerEl.className = `marker marker-fill ${fillCat}${!showMarkers ? ' hidden' : ''}${hiddenCategories.has(fillCat) ? ' category-hidden' : ''}`;
-            markerEl.innerHTML = buildFillMarkerSvg(marker);
-        } else {
-            // 图标标记
-            const iconCat = marker.category || 'other';
-            markerEl.className = `marker ${iconCat}${!showMarkers ? ' hidden' : ''}${hiddenCategories.has(iconCat) ? ' category-hidden' : ''}`;
-
-            let iconContent;
-            const type = iconTypes[marker.category] || iconTypes.other;
-
-            if (type && type.imageUrl) {
-                // Custom Image - 用 100% 填充父容器, 父容器尺寸由 updateMarkerTransforms 控制
-                iconContent = `<img src="${type.imageUrl}" style="width: 100%; height: 100%; object-fit: contain;">`;
-            } else {
-                // SVG Icon
-                const svg = (type && SVG_ICONS[type.icon]) ? SVG_ICONS[type.icon] : SVG_ICONS.other;
-                const color = (type && type.color) ? type.color : '#9e9e9e';
-                iconContent = `<div style="color: ${color}; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;">${svg}</div>`;
-            }
-
-            const bgColor = type.bgColor || '#f8f9fa';
-            const isTransparent = bgColor === 'transparent';
-            const shadowStyle = isTransparent ? '' : 'box-shadow: 0 4px 12px rgba(0,0,0,0.15); border: 1px solid rgba(0,0,0,0.05);';
-            const bgStyle = `background: ${bgColor};`;
-            const textColor = isTransparent || bgColor === '#ffffff' || bgColor === '#fff' ? '#333' : '#333';
-
-            const showIcon = marker.showIcon !== false;
-            const showLabel = marker.showLabel !== false;
-
-            if (!showIcon && !showLabel && !marker.label) {
-                markerEl.innerHTML = `<div class="marker-icon"><div class="marker-icon-inner">📍</div></div>`;
-            } else {
-                markerEl.innerHTML = `
-                    <div class="marker-capsule" style="
-                        display: flex; 
-                        align-items: center; 
-                        ${bgStyle} 
-                        border-radius: 30px; 
-                        padding: 4px; 
-                        ${shadowStyle}
-                        transition: transform 0.2s;
-                        cursor: pointer;
-                        white-space: nowrap;
-                    ">
-                        ${showIcon ? `
-                        <div class="marker-icon-part" style="
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            pointer-events: none;
-                            user-select: none;
-                            flex-shrink: 0;
-                        ">
-                            ${iconContent}
-                        </div>` : ''}
-                        ${showLabel && marker.label ? `
-                            <div class="marker-label-part" style="
-                                padding-left: ${showIcon ? '4px' : '8px'};
-                                padding-right: 10px;
-                                font-weight: 600;
-                                color: ${textColor};
-                                text-shadow: none;
-                            ">
-                                ${escapeHtml(marker.label)}
-                            </div>
-                        ` : ''}
-                    </div>
-                `;
-            }
-        }
-
-        markerEl.dataset.markerId = marker.id;
-        // 层级 (Z-Order): 大数字覆盖在上面
-        markerEl.style.zIndex = parseInt(marker.zIndex, 10) || 0;
-
-        markerEl.addEventListener('click', (e) => {
-            e.stopPropagation();
-            console.log('Marker clicked:', {
-                type: marker.type,
-                label: marker.label || marker.content,
-                showDetails: marker.showDetails,
-                hasDetails: !!marker.details
-            });
-            // Only show details if showDetails is true
-            if (marker.showDetails === true) {
-                console.log('Showing marker detail');
-                showMarkerDetail(marker);
-            } else {
-                console.log('Not showing detail - showDetails is not enabled');
-            }
-        });
-
-        markersContainer.appendChild(markerEl);
-    });
-
-    updateMarkerScales();
-}
-
-const EYE_ON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-const EYE_OFF_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
-
-// Render categories (grouped by custom Tag Groups with Ungrouped fallback)
-function renderCategories() {
-    if (!categoriesContainer) return;
-
-    // Build grouped markers
-    const groupedMarkerIds = new Set();
-    tagGroupsData.forEach(g => {
-        (g.markerIds || []).forEach(id => groupedMarkerIds.add(id));
-    });
-
-    const ungroupedMarkers = markers.filter(m => !groupedMarkerIds.has(m.id));
-
-    function getMarkerName(m) {
-        if (m.type === 'text') return m.content || m.label || '(未命名文字)';
-        if (m.type === 'shape') {
-            const shapeNames = { rect: '矩形', circle: '圆形', arrow: '箭头' };
-            return m.label || `(${shapeNames[m.shape] || '形状'})`;
-        }
-        return m.label || '(未命名)';
-    }
-
-    let html = '';
-
-    // Render defined tag groups
-    tagGroupsData.forEach(group => {
-        const groupMarkers = (group.markerIds || [])
-            .map(id => markers.find(m => m.id === id))
-            .filter(Boolean);
-
-        if (groupMarkers.length > 0) {
-            const key = 'grp_' + group.id;
-            const count = groupMarkers.length;
-            const isHidden = hiddenCategories.has(key);
-            const isExpanded = expandedCategories.has(key);
-
-            groupMarkers.sort((a, b) => {
-                const nameA = getMarkerName(a).toLowerCase();
-                const nameB = getMarkerName(b).toLowerCase();
-                return nameA.localeCompare(nameB, 'zh-CN', { numeric: true });
-            });
-
-            html += `
-            <div class="category">
-              <div class="category-header ${isHidden ? 'cat-hidden' : ''}" data-category="${key}">
-                <div class="category-left" onclick="toggleCategoryExpand('${key}')">
-                  <span class="category-expand-arrow ${isExpanded ? 'expanded' : ''}">▶</span>
-                  <span class="category-icon-wrapper">
-                    <span class="category-icon" style="display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer;">${group.icon || '📦'}</span>
-                    <span class="category-badge">${count}</span>
-                  </span>
-                  <span class="category-name" style="cursor: pointer;">${escapeHtml(group.name)}</span>
-                  <span class="category-count-text">${count}</span>
-                </div>
-                <button class="category-visibility-btn" onclick="event.stopPropagation(); toggleCategoryVisibility('${key}')" title="${isHidden ? '显示分组' : '隐藏分组'}">
-                  ${isHidden ? EYE_OFF_SVG : EYE_ON_SVG}
-                </button>
-              </div>
-              <div class="category-items ${isExpanded ? 'expanded' : ''}" id="category-${key}">
-                ${groupMarkers.map(m => `
-                  <div class="category-item" onclick="focusMarker('${m.id}')">
-                    ${escapeHtml(getMarkerName(m))}
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-            `;
-        }
-    });
-
-    // Render ungrouped section
-    if (ungroupedMarkers.length > 0) {
-        const key = 'grp_ungrouped';
-        const count = ungroupedMarkers.length;
-        const isHidden = hiddenCategories.has(key);
-        const isExpanded = expandedCategories.has(key);
-
-        ungroupedMarkers.sort((a, b) => {
-            const nameA = getMarkerName(a).toLowerCase();
-            const nameB = getMarkerName(b).toLowerCase();
-            return nameA.localeCompare(nameB, 'zh-CN', { numeric: true });
-        });
-
-        html += `
-        <div class="category">
-          <div class="category-header ${isHidden ? 'cat-hidden' : ''}" data-category="${key}">
-            <div class="category-left" onclick="toggleCategoryExpand('${key}')">
-              <span class="category-expand-arrow ${isExpanded ? 'expanded' : ''}">▶</span>
-              <span class="category-icon-wrapper">
-                <span class="category-icon" style="display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer;">🏷️</span>
-                <span class="category-badge">${count}</span>
-              </span>
-              <span class="category-name" style="cursor: pointer;">未分组</span>
-              <span class="category-count-text">${count}</span>
-            </div>
-            <button class="category-visibility-btn" onclick="event.stopPropagation(); toggleCategoryVisibility('${key}')" title="${isHidden ? '显示分组' : '隐藏分组'}">
-              ${isHidden ? EYE_OFF_SVG : EYE_ON_SVG}
-            </button>
-          </div>
-          <div class="category-items ${isExpanded ? 'expanded' : ''}" id="category-${key}">
-            ${ungroupedMarkers.map(m => `
-              <div class="category-item" onclick="focusMarker('${m.id}')">
-                ${escapeHtml(getMarkerName(m))}
-              </div>
-            `).join('')}
-          </div>
-        </div>
-        `;
-    }
-
-    categoriesContainer.innerHTML = html;
-}
-
-// Toggle category visibility (show/hide markers of this category/group)
-function toggleCategoryVisibility(category) {
-    if (hiddenCategories.has(category)) {
-        hiddenCategories.delete(category);
+    if (isText || isShape || isFill) {
+      if (isFill) {
+        const bbox = computePolygonBBox(sanitizeFillPoints(marker.points));
+        markerEl.style.width = ((bbox ? bbox.width : 100) * markerScale * sizeMul) + 'px';
+        markerEl.style.height = ((bbox ? bbox.height : 100) * markerScale * sizeMul) + 'px';
+      } else {
+        markerEl.style.width = (isText && !marker.width) ? 'max-content' : ((marker.width || 48 * markerScale) * sizeMul) + 'px';
+        markerEl.style.height = (isText && !marker.height) ? 'max-content' : ((marker.height || 32 * markerScale) * sizeMul) + 'px';
+      }
+      if (isText) {
+        const label = markerEl.querySelector('.text-label');
+        if (label) label.style.fontSize = ((marker.fontSize || 14) * sizeMul) + 'px';
+      }
+      markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
     } else {
-        hiddenCategories.add(category);
+      const pinFactor = screenPinScale * clamp(markerScale, 0.78, 1.35) * clamp(sizeMul, 0.7, 1.5);
+      markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${pinFactor})`;
+
+      if (!markerEl.classList.contains('category-hidden')) {
+        const pinHalf = 13 * pinFactor;
+        visibleIconBoxes.push({
+          x1: screenX - pinHalf,
+          y1: screenY - pinHalf,
+          x2: screenX + pinHalf,
+          y2: screenY + pinHalf
+        });
+        const labelMeta = markerLabelMetaById.get(idStr);
+        if (labelMeta && showMarkerLabels) {
+          const prio = (activeMarkerId && String(activeMarkerId) === idStr)
+            ? 1000
+            : (marker.category === 'meeting' || marker.category === 'reception' || marker.category === 'server')
+              ? 100 + (parseInt(marker.zIndex, 10) || 0)
+              : (parseInt(marker.zIndex, 10) || 0);
+          const rect = (typeof window.computeIconLabelRect === 'function')
+            ? window.computeIconLabelRect(screenX, screenY, pinHalf, pinFactor, labelMeta.w, labelMeta.h, marker)
+            : {
+                x1: screenX - (labelMeta.w * pinFactor) / 2 - 2,
+                y1: screenY - pinHalf - (3 + labelMeta.h) * pinFactor,
+                x2: screenX + (labelMeta.w * pinFactor) / 2 + 2,
+                y2: screenY - pinHalf - 2 * pinFactor
+              };
+          labelCandidates.push({
+            markerEl,
+            prio,
+            x1: rect.x1,
+            y1: rect.y1,
+            x2: rect.x2,
+            y2: rect.y2
+          });
+        }
+      }
     }
-    updateCategoryVisuals();
-    updateMarkerVisibility();
-}
-window.toggleCategoryVisibility = toggleCategoryVisibility;
+  }
 
-// Toggle expand/collapse of category's marker list
-function toggleCategoryExpand(category) {
-    if (expandedCategories.has(category)) {
-        expandedCategories.delete(category);
-    } else {
-        expandedCategories.add(category);
+  // Greedy screen-space AABB collision avoidance for marker labels
+  if (showMarkerLabels && labelCandidates.length > 0) {
+    labelCandidates.sort((a, b) => b.prio - a.prio);
+    const occupied = visibleIconBoxes.slice();
+    for (const cand of labelCandidates) {
+      const labelEl = cand.markerEl.querySelector('.marker-label-part');
+      if (!labelEl) continue;
+      let collides = false;
+      for (let k = 0; k < occupied.length; k++) {
+        const b = occupied[k];
+        if (cand.x1 < b.x2 && cand.x2 > b.x1 && cand.y1 < b.y2 && cand.y2 > b.y1) {
+          collides = true;
+          break;
+        }
+      }
+      if (collides) {
+        labelEl.classList.add('label-collided');
+      } else {
+        labelEl.classList.remove('label-collided');
+        occupied.push({ x1: cand.x1, y1: cand.y1, x2: cand.x2, y2: cand.y2 });
+      }
     }
-    updateCategoryVisuals();
-}
-window.toggleCategoryExpand = toggleCategoryExpand;
-
-function showAllCategories() {
-    hiddenCategories.clear();
-    updateCategoryVisuals();
-    updateMarkerVisibility();
-}
-window.showAllCategories = showAllCategories;
-
-function hideAllCategories() {
-    tagGroupsData.forEach(g => hiddenCategories.add('grp_' + g.id));
-    hiddenCategories.add('grp_ungrouped');
-    Object.keys(iconTypes).forEach(key => hiddenCategories.add(key));
-    updateCategoryVisuals();
-    updateMarkerVisibility();
-}
-window.hideAllCategories = hideAllCategories;
-
-// Update visual state of category headers without full re-render
-function updateCategoryVisuals() {
-    document.querySelectorAll('.category').forEach(catEl => {
-        const header = catEl.querySelector('.category-header');
-        const key = header?.getAttribute('data-category');
-        if (!key) return;
-
-        const isHidden = hiddenCategories.has(key);
-        const isExpanded = expandedCategories.has(key);
-
-        header.classList.toggle('cat-hidden', isHidden);
-
-        const arrow = header.querySelector('.category-expand-arrow');
-        if (arrow) {
-            arrow.classList.toggle('expanded', isExpanded);
-        }
-
-        const items = catEl.querySelector('.category-items');
-        if (items) {
-            items.classList.toggle('expanded', isExpanded);
-        }
-
-        const eyeBtn = header.querySelector('.category-visibility-btn');
-        if (eyeBtn) {
-            eyeBtn.innerHTML = isHidden ? EYE_OFF_SVG : EYE_ON_SVG;
-            eyeBtn.title = isHidden ? '显示分组' : '隐藏分组';
-        }
-    });
+  }
 }
 
-// Update marker visibility without full re-render (just toggle class)
 function updateMarkerVisibility() {
-    const groupedMap = {};
-    tagGroupsData.forEach(g => {
-        const isHidden = hiddenCategories.has('grp_' + g.id);
-        (g.markerIds || []).forEach(id => {
-            if (!groupedMap[id]) groupedMap[id] = [];
-            groupedMap[id].push(isHidden);
-        });
-    });
-    
-    const isUngroupedHidden = hiddenCategories.has('grp_ungrouped');
-    
-    markers.forEach(marker => {
-        const markerEl = markersContainer.querySelector(`.marker[data-marker-id="${CSS.escape(marker.id)}"]`);
-        if (!markerEl) return;
-        
-        let hidden = false;
-        if (groupedMap[marker.id] && groupedMap[marker.id].length > 0) {
-            hidden = groupedMap[marker.id].every(h => h === true);
-        } else {
-            hidden = isUngroupedHidden;
-        }
-        
-        // Also check if legacy category hidden
-        const cat = marker.category || 'other';
-        if (hiddenCategories.has(cat)) {
-            hidden = true;
-        }
-        
-        markerEl.classList.toggle('category-hidden', hidden);
-    });
+  let visibleCount = 0;
+  for (const marker of markers) {
+    const el = markerElsById.get(String(marker.id));
+    if (!el) continue;
+    const vis = isMarkerVisibleByFilter(marker);
+    el.classList.toggle('category-hidden', !vis);
+    if (vis) visibleCount++;
+  }
+  if (visibleCounter) {
+    visibleCounter.textContent = `${visibleCount} / ${markers.length} 点位`;
+  }
+  updateMarkerTransforms();
+  renderRightDirectory();
 }
 
-// Setup event listeners
-function setupEventListeners() {
-    // Sidebar toggle
-    sidebarToggle.addEventListener('click', () => {
-        sidebar.classList.toggle('expanded');
-        sidebarToggle.textContent = sidebar.classList.contains('expanded') ? '←' : '→';
-
-        // Update badge visibility based on sidebar state
-        const badge = document.querySelector('.sidebar-badge');
-        if (badge) {
-            if (sidebar.classList.contains('expanded')) {
-                badge.style.display = 'none';
-            } else {
-                badge.style.display = 'flex';
-            }
-        }
-    });
-
-    // Search functionality
-    searchInput.addEventListener('input', handleSearch);
-    searchInput.addEventListener('focus', () => {
-        if (searchInput.value.trim()) {
-            searchResults.classList.add('active');
-        }
-    });
-
-    // Close search results when clicking outside
-    document.addEventListener('click', (e) => {
-        if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
-            searchResults.classList.remove('active');
-        }
-    });
-
-    // Zoom controls
-    document.getElementById('zoomIn').addEventListener('click', () => {
-        zoom(1.1);
-    });
-
-    document.getElementById('zoomOut').addEventListener('click', () => {
-        zoom(0.9);
-    });
-
-    document.getElementById('resetZoom').addEventListener('click', () => {
-        centerMap();
-    });
-
-    // Mouse wheel zoom
-    mapWrapper.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const delta = e.deltaY > 0 ? 0.85 : 1.15;
-        zoom(delta, e.clientX, e.clientY);
-    });
-
-    // Drag to pan
-    mapWrapper.addEventListener('mousedown', startDrag);
-    mapWrapper.addEventListener('mousemove', drag);
-    mapWrapper.addEventListener('mouseup', endDrag);
-    mapWrapper.addEventListener('mouseleave', endDrag);
-
-    // Touch support
-    mapWrapper.addEventListener('touchstart', handleTouchStart);
-    mapWrapper.addEventListener('touchmove', handleTouchMove);
-    mapWrapper.addEventListener('touchend', endDrag);
-
-    // Modal
-    closeModal.addEventListener('click', () => {
-        markerModal.classList.remove('active');
-    });
-
-    markerModal.addEventListener('click', (e) => {
-        if (e.target === markerModal) {
-            markerModal.classList.remove('active');
-        }
-    });
+// ============================================================================
+// Left Sidebar (2-Column GamerSky-Style Grid) & Right Spatial Directory
+// ============================================================================
+function renderSidebarAndDirectory() {
+  renderCategoryGrid();
+  renderRightDirectory();
+  renderZonesInspector();
 }
 
-// Search handler
-function handleSearch(e) {
-    const query = e.target.value.trim().toLowerCase();
+function renderCategoryGrid() {
+  if (!categoriesContainer) return;
 
-    if (!query) {
-        searchResults.classList.remove('active');
-        return;
+  // Count markers per category
+  const catCounts = new Map();
+  for (const m of markers) {
+    const cat = m.category || 'other';
+    catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+  }
+
+  let html = '';
+
+  // Section 1: Custom Tag Groups (if any exist)
+  if (tagGroupsData && tagGroupsData.length > 0) {
+    const validGroups = tagGroupsData.filter(g =>
+      (g.markerIds || []).some(id => markers.some(m => m.id === id))
+    );
+    if (validGroups.length > 0) {
+      html += `<section class="cat-group-block">
+        <div class="cat-group-title"><span>快捷分组</span><span class="cat-group-count">${validGroups.length}</span></div>
+        <div class="cat-grid">`;
+      for (const g of validGroups) {
+        const count = (g.markerIds || []).filter(id => markers.some(m => m.id === id)).length;
+        const isHidden = hiddenTagGroups.has(g.id);
+        html += `
+          <button type="button" class="cat-item ${isHidden ? 'hidden-cat' : 'active'}" data-tg-id="${escapeHtml(g.id)}">
+            <span class="cat-icon">${escapeHtml(g.icon || '📦')}</span>
+            <span class="cat-name">${escapeHtml(g.name)}</span>
+            <span class="cat-count">${count}</span>
+          </button>`;
+      }
+      html += `</div></section>`;
     }
+  }
 
-    // Filter markers based on search query
-    // 同时匹配标签名/描述/部门/电话/邮箱, 以及标记的分类中文名/英文 icon 名
-    const results = markers.filter(marker => {
-        const cat = iconTypes[marker.category];
-        const categoryName = (cat && cat.name) || '';
-        const categoryIcon = (cat && cat.icon) || '';
-        return (
-            marker.label?.toLowerCase().includes(query) ||
-            categoryName.toLowerCase().includes(query) ||
-            categoryIcon.toLowerCase().includes(query) ||
-            marker.description?.toLowerCase().includes(query) ||
-            marker.department?.toLowerCase().includes(query) ||
-            marker.phone?.includes(query) ||
-            marker.email?.toLowerCase().includes(query)
-        );
+  // Section 2: Grouped Icon Types (only render types with markers > 0, plus keep clean semantic sections)
+  const groupedEntries = { spaces: [], iot: [], facilities: [] };
+  const sortedTypes = Object.entries(iconTypes)
+    .filter(([, meta]) => meta && meta.showInSidebar !== false)
+    .sort((a, b) => (a[1].order || 999) - (b[1].order || 999));
+
+  for (const [key, meta] of sortedTypes) {
+    const count = catCounts.get(key) || 0;
+    if (count === 0) continue;
+    let groupKey = meta.group;
+    if (!groupKey) {
+      if (ROLE_PEOPLE_CATS.has(key) || key === 'meeting') groupKey = 'spaces';
+      else if (ROLE_DEVICE_CATS.has(key)) groupKey = 'iot';
+      else groupKey = 'facilities';
+    }
+    if (!groupedEntries[groupKey]) groupedEntries[groupKey] = [];
+    groupedEntries[groupKey].push([key, meta, count]);
+  }
+
+  for (const groupKey of ['spaces', 'iot', 'facilities']) {
+    const items = groupedEntries[groupKey];
+    if (!items || items.length === 0) continue;
+    const totalInGroup = items.reduce((sum, item) => sum + item[2], 0);
+    html += `<section class="cat-group-block">
+      <div class="cat-group-title"><span>${GROUP_LABELS[groupKey]}</span><span class="cat-group-count">${totalInGroup}</span></div>
+      <div class="cat-grid">`;
+    for (const [key, meta, count] of items) {
+      const isHidden = hiddenCategories.has(key);
+      html += `
+        <button type="button" class="cat-item ${isHidden ? 'hidden-cat' : 'active'}" data-cat-key="${escapeHtml(key)}">
+          <span class="cat-icon">${renderCategoryIconHtml(key)}</span>
+          <span class="cat-name">${escapeHtml(meta.name)}</span>
+          <span class="cat-count">${count}</span>
+        </button>`;
+    }
+    html += `</div></section>`;
+  }
+
+  categoriesContainer.innerHTML = html;
+
+  // Bind click events
+  categoriesContainer.querySelectorAll('[data-cat-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.catKey;
+      if (hiddenCategories.has(key)) hiddenCategories.delete(key);
+      else hiddenCategories.add(key);
+      showAllMarkers = true;
+      updateBulkMarkerButton();
+      renderCategoryGrid();
+      updateMarkerVisibility();
     });
+  });
 
-    displaySearchResults(results, query);
+  categoriesContainer.querySelectorAll('[data-tg-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.tgId;
+      if (hiddenTagGroups.has(id)) hiddenTagGroups.delete(id);
+      else hiddenTagGroups.add(id);
+      showAllMarkers = true;
+      updateBulkMarkerButton();
+      renderCategoryGrid();
+      updateMarkerVisibility();
+    });
+  });
 }
 
+function renderRightDirectory() {
+  if (!directoryList) return;
+  const visible = markers.filter(isMarkerVisibleByFilter);
+  if (directorySummary) {
+    directorySummary.textContent = `当前筛选下共 ${visible.length} 个点位，点击即可定位`;
+  }
 
+  if (visible.length === 0) {
+    directoryList.innerHTML = `<div class="search-empty">当前筛选条件下暂无点位</div>`;
+    return;
+  }
 
-// Highlight matching text
-function highlightText(text, query) {
-    if (!text) return '';
-    const escapedText = escapeHtml(text);
-    if (!query) return escapedText;
-    const regex = new RegExp(`(${query})`, 'gi');
-    return escapedText.replace(regex, '<strong style="color: var(--primary-color);">$1</strong>');
+  const sorted = visible.slice().sort((a, b) =>
+    getMarkerDisplayName(a).localeCompare(getMarkerDisplayName(b), 'zh-CN', { numeric: true })
+  );
+
+  directoryList.innerHTML = sorted.map(m => {
+    const cat = m.category || 'other';
+    const meta = getCategoryMeta(cat);
+    const subParts = [];
+    if (m.deviceCode) subParts.push(m.deviceCode);
+    if (m.department) subParts.push(m.department);
+    else subParts.push(meta.name);
+    const statusDot = m.status && m.status !== 'normal'
+      ? `<span class="dir-status-dot ${escapeHtml(m.status)}" title="${escapeHtml(getStatusLabel(m.status))}"></span>`
+      : '';
+
+    return `
+      <button type="button" class="dir-item ${activeMarkerId === m.id ? 'active' : ''}" data-marker-id="${escapeHtml(m.id)}">
+        <span class="dir-icon">${renderCategoryIconHtml(cat)}</span>
+        <span class="dir-info">
+          <span class="dir-title" style="display:block;">${escapeHtml(getMarkerDisplayName(m))}</span>
+          <span class="dir-sub" style="display:block;">${escapeHtml(subParts.join(' · '))}</span>
+        </span>
+        ${statusDot}
+      </button>
+    `;
+  }).join('');
+
+  directoryList.querySelectorAll('.dir-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const marker = markers.find(m => String(m.id) === String(btn.dataset.markerId));
+      if (!marker) return;
+      closeMobileDrawers();
+      selectAndInspectMarker(marker, { fly: true });
+    });
+  });
 }
 
-// Select search result - 带动画聚焦放大
-window.selectSearchResult = function (markerId) {
-    const marker = markers.find(m => m.id === markerId);
-    if (!marker) return;
+function renderZonesInspector() {
+  if (!zonesList) return;
+  const zones = markers.filter(m => m.type === 'fill');
+  if (zones.length === 0) {
+    zonesList.innerHTML = `<div class="search-empty">暂无多边形联动区域，可在管理后台使用“绘制填色标记”创建区域。</div>`;
+    return;
+  }
 
-    // Close search results
-    searchResults.classList.remove('active');
-    searchInput.value = '';
+  zonesList.innerHTML = zones.map(zone => {
+    const children = zoneChildrenMap.get(String(zone.id)) || [];
+    const childHtml = children.length > 0
+      ? children.map(ch => `<button type="button" class="zone-child-btn" data-jump-id="${escapeHtml(ch.id)}">${escapeHtml(getMarkerDisplayName(ch))}</button>`).join('')
+      : `<span class="dir-sub">区域内暂未包含设备或工位</span>`;
 
-    animateToMarker(marker, () => {
-        highlightMarker(markerId);
+    return `
+      <div class="zone-card">
+        <div class="zone-card-head" data-jump-id="${escapeHtml(zone.id)}">
+          <span class="zone-card-title">${escapeHtml(getMarkerDisplayName(zone))}</span>
+          <span class="zone-card-count">${children.length} 个点位</span>
+        </div>
+        ${zone.description ? `<p class="zone-card-desc">${escapeHtml(zone.description)}</p>` : ''}
+        <div class="zone-children">${childHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  zonesList.querySelectorAll('[data-jump-id]').forEach(el => {
+    el.addEventListener('click', () => {
+      const marker = markers.find(m => String(m.id) === String(el.dataset.jumpId));
+      if (!marker) return;
+      closeMobileDrawers();
+      selectAndInspectMarker(marker, { fly: true });
     });
-};
+  });
+}
 
-// Highlight marker with animation
-// 用 data-marker-id 精确查找, 不要用 DOM 索引:
-// 筛选/搜索会让 renderMarkers 清空后只重渲染可见标记, DOM 顺序和 markers 数组不一致.
+// ============================================================================
+// Anchored Marker Popup Card & Focus Fly-To
+// ============================================================================
+function selectAndInspectMarker(marker, { fly = true } = {}) {
+  if (!marker) return;
+  activeMarkerId = marker.id;
+
+  // Update active class on markers & directory items
+  markerElsById.forEach((el, id) => {
+    el.classList.toggle('active-selected', id === String(marker.id));
+    el.classList.toggle('zone-focused', id === String(marker.id) && marker.type === 'fill');
+  });
+  renderRightDirectory();
+
+  // Ensure marker category is visible
+  const cat = marker.category || 'other';
+  if (hiddenCategories.has(cat)) {
+    hiddenCategories.delete(cat);
+    renderCategoryGrid();
+    updateMarkerVisibility();
+  }
+  if (!showAllMarkers) {
+    showAllMarkers = true;
+    updateBulkMarkerButton();
+    updateMarkerVisibility();
+  }
+
+  const openCard = () => {
+    highlightMarker(marker.id);
+    if (marker.showDetails !== false) {
+      openAnchoredPopup(marker);
+    } else {
+      closeAnchoredPopup();
+    }
+  };
+
+  if (fly) {
+    const cw = mapWrapper.offsetWidth || window.innerWidth;
+    const ch = mapWrapper.offsetHeight || window.innerHeight;
+    const targetZoom = marker.type === 'fill'
+      ? clamp(baseScale * 1.85, baseScale * 1.2, 3.5)
+      : clamp(Math.max(baseScale * 2.6, 1.15), 0.7, 4.0);
+    // Offset slightly downward so popup has plenty of room above the marker
+    const destX = cw / 2 - marker.x * targetZoom;
+    const destY = ch * 0.56 - marker.y * targetZoom;
+    flyToCamera(targetZoom, destX, destY, 460, openCard);
+  } else {
+    updateMarkerTransforms();
+    openCard();
+  }
+}
+
 function highlightMarker(markerId) {
-    const allMarkerEls = markersContainer.querySelectorAll('.marker');
-    // 先移除所有高亮, 再给目标加
-    allMarkerEls.forEach(el => {
-        if (el.classList.contains('highlighted')) {
-            el.classList.remove('highlighted');
-        }
+  const el = markerElsById.get(String(markerId));
+  if (!el) return;
+  el.classList.remove('highlighted');
+  void el.offsetWidth;
+  el.classList.add('highlighted');
+  clearTimeout(highlightMarker._timer);
+  highlightMarker._timer = setTimeout(() => {
+    el.classList.remove('highlighted');
+  }, 3900);
+}
+
+function openAnchoredPopup(marker) {
+  const cat = marker.category || 'other';
+  const catMeta = getCategoryMeta(cat);
+
+  popupCatIcon.innerHTML = renderCategoryIconHtml(cat);
+  popupTitle.textContent = getMarkerDisplayName(marker);
+  if (popupEditLink) {
+    popupEditLink.href = `/admin?edit=${encodeURIComponent(marker.id)}`;
+  }
+
+  const statusText = getStatusLabel(marker.status);
+  const typeLabel = marker.type === 'fill' ? '高亮区域' : marker.type === 'text' ? '文字标注' : marker.type === 'shape' ? '形状标注' : '空间点位';
+
+  let bodyHtml = `
+    <div class="popup-meta-bar">
+      <span class="popup-meta-item"><span class="popup-meta-label">分类</span>${escapeHtml(catMeta.name || typeLabel)}</span>
+      ${marker.deviceCode ? `<span class="popup-meta-item"><span class="popup-meta-label">编号</span>${escapeHtml(marker.deviceCode)}</span>` : ''}
+      ${statusText ? `<span class="status-pill ${escapeHtml(marker.status)}">${escapeHtml(statusText)}</span>` : ''}
+    </div>
+  `;
+
+  if (marker.description) {
+    bodyHtml += `<div class="popup-desc">${escapeHtml(marker.description)}</div>`;
+  }
+
+  if (marker.details && String(marker.details).trim()) {
+    bodyHtml += `<div class="popup-details">${marker.details}</div>`;
+  }
+
+  const extraFields = [];
+  if (marker.department) extraFields.push(['所属部门', marker.department]);
+  if (marker.phone) extraFields.push(['联系电话', marker.phone]);
+  if (marker.email) extraFields.push(['电子邮箱', marker.email]);
+  if (extraFields.length > 0) {
+    bodyHtml += `<div class="popup-fields">
+      ${extraFields.map(([k, v]) => `<div><span class="popup-field-label">${escapeHtml(k)}</span><span class="popup-field-val">${escapeHtml(v)}</span></div>`).join('')}
+    </div>`;
+  }
+
+  // Zone Children or Parent Highlight Zones
+  if (marker.type === 'fill') {
+    const children = zoneChildrenMap.get(String(marker.id)) || [];
+    if (children.length > 0) {
+      bodyHtml += `
+        <div class="popup-linked-section">
+          <div class="popup-linked-title">区域内点位 (${children.length})</div>
+          <div class="popup-linked-list">
+            ${children.map(ch => `<button type="button" class="popup-linked-chip" data-popup-jump="${escapeHtml(ch.id)}">${escapeHtml(getMarkerDisplayName(ch))}</button>`).join('')}
+          </div>
+        </div>`;
+    }
+  } else {
+    const parents = markerParentZonesMap.get(String(marker.id)) || [];
+    if (parents.length > 0) {
+      bodyHtml += `
+        <div class="popup-linked-section">
+          <div class="popup-linked-title">所在区域</div>
+          <div class="popup-linked-list">
+            ${parents.map(pz => `<button type="button" class="popup-linked-chip" data-popup-jump="${escapeHtml(pz.id)}">${escapeHtml(getMarkerDisplayName(pz))}</button>`).join('')}
+          </div>
+        </div>`;
+    }
+  }
+
+  popupBody.innerHTML = bodyHtml;
+
+  // Enforce safe external links inside rich details
+  popupBody.querySelectorAll('a').forEach(a => {
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+  });
+
+  // Linked chip jump handlers
+  popupBody.querySelectorAll('[data-popup-jump]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = markers.find(m => String(m.id) === String(btn.dataset.popupJump));
+      if (target) selectAndInspectMarker(target, { fly: true });
     });
+  });
 
-    // 用 [data-marker-id="..."] 精确匹配, 不依赖 DOM 顺序
-    const markerEl = markersContainer.querySelector(`.marker[data-marker-id="${CSS.escape(markerId)}"]`);
-    if (markerEl) {
-        markerEl.classList.add('highlighted');
-        setTimeout(() => {
-            markerEl.classList.remove('highlighted');
-        }, 4500);
-    }
+  // Footer
+  const coordText = `X ${Math.round(marker.x)} · Y ${Math.round(marker.y)}`;
+  popupFooter.innerHTML = `
+    <span class="popup-coord">${coordText}</span>
+    <button type="button" class="popup-primary-btn" id="popupFocusAction">聚焦居中</button>
+  `;
+
+  const focusBtn = document.getElementById('popupFocusAction');
+  if (focusBtn) {
+    focusBtn.addEventListener('click', () => selectAndInspectMarker(marker, { fly: true }));
+  }
+
+  markerPopup.setAttribute('aria-hidden', 'false');
+  markerPopup.classList.add('visible');
+  updatePopupPosition();
 }
 
-// 聚焦动画: 平滑地缩放并平移到目标标记位置
-let animationFrameId = null;
-function animateToMarker(marker, onComplete) {
-    // 取消之前的动画
-    if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-    }
-
-    const containerWidth = mapWrapper.offsetWidth;
-    const containerHeight = mapWrapper.offsetHeight;
-
-    // 目标缩放: 固定放大到 baseScale * 3, 保证每次聚焦效果一致, 不会越点越大
-    const fromScale = scale;
-    const targetScale = Math.min(5, Math.max(baseScale * 3, 0.8));
-
-    // 目标平移: 将标记居中
-    const targetTranslateX = containerWidth / 2 - marker.x * targetScale;
-    const targetTranslateY = containerHeight / 2 - marker.y * targetScale;
-
-    const fromTranslateX = translateX;
-    const fromTranslateY = translateY;
-
-    const duration = 600; // ms
-    const startTime = performance.now();
-
-    // easeInOutCubic
-    function ease(t) {
-        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    }
-
-    function step(now) {
-        const elapsed = now - startTime;
-        const progress = Math.min(elapsed / duration, 1);
-        const t = ease(progress);
-
-        scale = fromScale + (targetScale - fromScale) * t;
-        translateX = fromTranslateX + (targetTranslateX - fromTranslateX) * t;
-        translateY = fromTranslateY + (targetTranslateY - fromTranslateY) * t;
-
-        // 直接更新 (不走 scheduleTransform 的 dirty 机制, 保证每帧刷新)
-        mapImage.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
-        const zoomLabel = document.getElementById('zoomLevel');
-        if (zoomLabel) zoomLabel.textContent = Math.round(scale * 100) + '%';
-        updateMarkerScales();
-
-        if (progress < 1) {
-            animationFrameId = requestAnimationFrame(step);
-        } else {
-            animationFrameId = null;
-            if (onComplete) onComplete();
-        }
-    }
-
-    animationFrameId = requestAnimationFrame(step);
+function closeAnchoredPopup() {
+  activeMarkerId = null;
+  markerPopup.classList.remove('visible');
+  markerPopup.setAttribute('aria-hidden', 'true');
+  markerElsById.forEach(el => {
+    el.classList.remove('active-selected', 'zone-focused');
+  });
+  renderRightDirectory();
 }
 
-// Zoom function
-function zoom(factor, centerX, centerY) {
-    const oldScale = scale;
-    scale *= factor;
-    scale = Math.max(0.1, Math.min(scale, 5));
+function updatePopupPosition() {
+  if (!activeMarkerId || !markerPopup.classList.contains('visible')) return;
+  const marker = markers.find(m => String(m.id) === String(activeMarkerId));
+  if (!marker) return;
 
-    if (centerX !== undefined && centerY !== undefined) {
-        const rect = mapWrapper.getBoundingClientRect();
-        const x = centerX - rect.left;
-        const y = centerY - rect.top;
+  const wrapperW = mapWrapper.offsetWidth;
+  const wrapperH = mapWrapper.offsetHeight;
+  const popupW = markerPopup.offsetWidth || 380;
+  const popupH = markerPopup.offsetHeight || 240;
 
-        translateX = x - (x - translateX) * (scale / oldScale);
-        translateY = y - (y - translateY) * (scale / oldScale);
+  const sx = translateX + marker.x * scale;
+  const sy = translateY + marker.y * scale;
+  const isIcon = !marker.type || marker.type === 'icon';
+  const hasVisibleLabel = isIcon && marker.showLabel !== false && !!marker.label;
+  const lPos = (marker.labelPosition || 'top');
+  const lOy = Number(marker.labelOffsetY) || 0;
+  const labelOnTop = hasVisibleLabel && (
+    lPos === 'top' || lPos === 'top-left' || lPos === 'top-right' || (lPos === 'custom' && lOy < -4)
+  );
+  const labelOnBottom = hasVisibleLabel && (
+    lPos === 'bottom' || lPos === 'bottom-left' || lPos === 'bottom-right' || (lPos === 'custom' && lOy > 4)
+  );
+  const topGap = labelOnTop ? 38 : 24;
+  const bottomGap = labelOnBottom ? 38 : 24;
+
+  // Prefer placing above the marker (clearing floating top label), flip below if near top edge
+  let placement = 'top';
+  let top = sy - popupH - topGap;
+  if (top < 12) {
+    placement = 'bottom';
+    top = sy + bottomGap;
+  }
+  top = clamp(top, 12, Math.max(12, wrapperH - popupH - 76));
+
+  let left = sx - popupW / 2;
+  left = clamp(left, 12, Math.max(12, wrapperW - popupW - 12));
+
+  // Position arrow horizontally toward the marker even when popup clamps at edges
+  const arrowLeft = clamp(sx - left, 22, popupW - 22);
+  if (popupArrow) {
+    popupArrow.style.left = arrowLeft + 'px';
+    popupArrow.style.marginLeft = '-6px';
+  }
+
+  markerPopup.dataset.placement = placement;
+  markerPopup.style.left = left + 'px';
+  markerPopup.style.top = top + 'px';
+}
+
+// ============================================================================
+// Search Popover (Grouped by Name vs Details/Dept/DeviceCode)
+// ============================================================================
+function highlightMatch(text, query) {
+  const safe = escapeHtml(text || '');
+  if (!query) return safe;
+  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return safe.replace(new RegExp(`(${escapedQuery})`, 'gi'), '<span class="search-match">$1</span>');
+}
+
+function handleSearchInput() {
+  const raw = searchInput.value.trim();
+  if (searchClearBtn) searchClearBtn.style.display = raw ? 'block' : 'none';
+
+  if (!raw) {
+    searchResults.classList.remove('active');
+    return;
+  }
+
+  const q = raw.toLowerCase();
+  const titleMatches = [];
+  const detailMatches = [];
+
+  for (const m of markers) {
+    const name = getMarkerDisplayName(m);
+    const catMeta = getCategoryMeta(m.category || 'other');
+    const nameHit = name.toLowerCase().includes(q);
+    const metaBlob = [
+      catMeta.name,
+      m.deviceCode,
+      m.department,
+      m.description,
+      m.phone,
+      m.email
+    ].filter(Boolean).join(' · ');
+
+    if (nameHit) {
+      titleMatches.push({ marker: m, metaBlob, catName: catMeta.name });
+    } else if (metaBlob.toLowerCase().includes(q)) {
+      detailMatches.push({ marker: m, metaBlob, catName: catMeta.name });
     }
+  }
 
-    updateTransform();
+  if (searchResults && titleMatches.length === 0 && detailMatches.length === 0) {
+    searchResults.innerHTML = `<div class="search-empty">未找到与 "${escapeHtml(raw)}" 匹配的人员、设备或区域</div>`;
+    searchResults.classList.add('active');
+    return;
+  }
+
+  const renderGroup = (label, list) => {
+    if (list.length === 0) return '';
+    return `<div class="search-group-label">${label}</div>` + list.slice(0, 12).map(({ marker, metaBlob, catName }) => `
+      <div class="search-result-item" data-search-id="${escapeHtml(marker.id)}" role="option">
+        <span class="search-result-icon">${renderCategoryIconHtml(marker.category || 'other')}</span>
+        <div class="search-result-body">
+          <div class="search-result-head">
+            <span class="search-result-title">${highlightMatch(getMarkerDisplayName(marker), raw)}</span>
+            <span class="search-result-cat">${escapeHtml(catName)}</span>
+          </div>
+          ${metaBlob ? `<div class="search-result-meta">${highlightMatch(metaBlob, raw)}</div>` : ''}
+        </div>
+      </div>
+    `).join('');
+  };
+
+  searchResults.innerHTML = renderGroup('名称中包含', titleMatches) + renderGroup('部门 · 设备 · 描述中包含', detailMatches);
+  searchResults.classList.add('active');
+
+  searchResults.querySelectorAll('[data-search-id]').forEach(item => {
+    item.addEventListener('click', () => {
+      const m = markers.find(x => String(x.id) === String(item.dataset.searchId));
+      searchResults.classList.remove('active');
+      if (m) selectAndInspectMarker(m, { fly: true });
+    });
+  });
 }
 
-// Drag functions
-function startDrag(e) {
-    isDragging = true;
-    startX = e.clientX - translateX;
-    startY = e.clientY - translateY;
-    mapWrapper.classList.add('grabbing');
+// ============================================================================
+// Event Listeners & Deep Links
+// ============================================================================
+function updateCollapseTabLabels() {
+  const leftTab = document.getElementById('leftCollapseTab');
+  const rightTab = document.getElementById('rightCollapseTab');
+  if (leftTab) {
+    const collapsed = workbench.classList.contains('left-collapsed');
+    leftTab.querySelector('.edge-arrow').textContent = collapsed ? '»' : '«';
+    leftTab.querySelector('.edge-text').textContent = collapsed ? '展开' : '收起';
+  }
+  if (rightTab) {
+    const collapsed = workbench.classList.contains('right-collapsed');
+    rightTab.querySelector('.edge-text').textContent = collapsed ? '展开' : '收起';
+    rightTab.querySelector('.edge-arrow').textContent = collapsed ? '«' : '»';
+  }
 }
 
-function drag(e) {
-    if (!isDragging) return;
+function closeMobileDrawers() {
+  workbench.classList.remove('mobile-left-open', 'mobile-right-open');
+}
+
+function updateBulkMarkerButton() {
+  const btn = document.getElementById('dockToggleMarkersBtn');
+  const text = document.getElementById('dockToggleMarkersText');
+  if (btn) btn.classList.toggle('active', !showAllMarkers);
+  if (text) text.textContent = showAllMarkers ? '隐藏' : '显示';
+}
+
+function setupEventListeners() {
+  // Desktop edge collapse tabs
+  document.getElementById('leftCollapseTab').addEventListener('click', () => {
+    workbench.classList.toggle('left-collapsed');
+    updateCollapseTabLabels();
+  });
+
+  document.getElementById('rightCollapseTab').addEventListener('click', () => {
+    workbench.classList.toggle('right-collapsed');
+    updateCollapseTabLabels();
+  });
+
+  // Mobile drawer toggles
+  document.getElementById('mobileLeftToggle').addEventListener('click', () => {
+    const willOpen = !workbench.classList.contains('mobile-left-open');
+    closeMobileDrawers();
+    if (willOpen) workbench.classList.add('mobile-left-open');
+  });
+
+  document.getElementById('mobileRightToggle').addEventListener('click', () => {
+    const willOpen = !workbench.classList.contains('mobile-right-open');
+    closeMobileDrawers();
+    if (willOpen) workbench.classList.add('mobile-right-open');
+  });
+
+  document.getElementById('drawerScrim').addEventListener('click', closeMobileDrawers);
+
+  // Display switches
+  document.getElementById('toggleLabelsSwitch').addEventListener('change', (e) => {
+    showMarkerLabels = e.target.checked;
+    markersContainer.classList.toggle('hide-labels', !showMarkerLabels);
+    updateMarkerTransforms();
+    try { localStorage.setItem('im_show_labels', String(showMarkerLabels)); } catch (_) {}
+  });
+
+  document.getElementById('toggleBlueprintSwitch').addEventListener('change', (e) => {
+    blueprintDark = e.target.checked;
+    mapWrapper.classList.toggle('blueprint-dark', blueprintDark);
+    try { localStorage.setItem('im_blueprint_dark', String(blueprintDark)); } catch (_) {}
+  });
+
+  // Role segmented filter
+  document.getElementById('roleFilterGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    activeRoleFilter = btn.dataset.role || 'all';
+    document.querySelectorAll('#roleFilterGroup .seg-btn').forEach(b => {
+      const isAct = b === btn;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', String(isAct));
+    });
+    updateMarkerVisibility();
+  });
+
+  // Bulk category actions
+  document.getElementById('showAllBtn').addEventListener('click', () => {
+    hiddenCategories.clear();
+    hiddenTagGroups.clear();
+    showAllMarkers = true;
+    updateBulkMarkerButton();
+    renderCategoryGrid();
+    updateMarkerVisibility();
+  });
+
+  document.getElementById('hideAllBtn').addEventListener('click', () => {
+    Object.keys(iconTypes).forEach(k => hiddenCategories.add(k));
+    tagGroupsData.forEach(g => hiddenTagGroups.add(g.id));
+    renderCategoryGrid();
+    updateMarkerVisibility();
+  });
+
+  document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+    hiddenCategories.clear();
+    hiddenTagGroups.clear();
+    activeRoleFilter = 'all';
+    showAllMarkers = true;
+    document.querySelectorAll('#roleFilterGroup .seg-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.role === 'all');
+    });
+    updateBulkMarkerButton();
+    renderCategoryGrid();
+    updateMarkerVisibility();
+  });
+
+  // Right panel tabs
+  document.querySelectorAll('.right-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      activeRightTab = tab.dataset.tab;
+      document.querySelectorAll('.right-tab').forEach(t => {
+        t.classList.toggle('active', t === tab);
+        t.setAttribute('aria-selected', String(t === tab));
+      });
+      document.getElementById('rightDirectoryTab').style.display = activeRightTab === 'directory' ? 'block' : 'none';
+      document.getElementById('rightZonesTab').style.display = activeRightTab === 'zones' ? 'block' : 'none';
+    });
+  });
+
+  // Bottom dock actions
+  document.getElementById('dockFitBtn').addEventListener('click', resetMapSmooth);
+
+  document.getElementById('dockToggleMarkersBtn').addEventListener('click', () => {
+    showAllMarkers = !showAllMarkers;
+    updateBulkMarkerButton();
+    updateMarkerVisibility();
+  });
+
+  document.getElementById('dockZonesBtn').addEventListener('click', () => {
+    if (window.innerWidth < 1024) {
+      closeMobileDrawers();
+      workbench.classList.add('mobile-right-open');
+    } else {
+      workbench.classList.remove('right-collapsed');
+      updateCollapseTabLabels();
+    }
+    const zonesTabBtn = document.querySelector('.right-tab[data-tab="zones"]');
+    if (zonesTabBtn) zonesTabBtn.click();
+  });
+
+  // Zoom controls
+  document.getElementById('zoomIn').addEventListener('click', () => zoomAt(1.3));
+  document.getElementById('zoomOut').addEventListener('click', () => zoomAt(1 / 1.3));
+  document.getElementById('resetZoom').addEventListener('click', resetMapSmooth);
+
+  // Wheel zoom
+  mapWrapper.addEventListener('wheel', (e) => {
     e.preventDefault();
-    translateX = e.clientX - startX;
-    translateY = e.clientY - startY;
-    updateTransform();
-}
+    const factor = Math.exp(-e.deltaY * 0.0018);
+    zoomAt(clamp(factor, 0.72, 1.38), e.clientX, e.clientY);
+  }, { passive: false });
 
-function endDrag() {
+  // Pointer Pan with Velocity Sampling (Mouse)
+  mapWrapper.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (markerPopup.contains(e.target)) return;
+    isDragging = true;
+    dragMoved = false;
+    isInertiaActive = false;
+    flyAnim = null;
+    dragStartPointerX = e.clientX;
+    dragStartPointerY = e.clientY;
+    dragOriginX = translateX;
+    dragOriginY = translateY;
+    dragSamples = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+    mapWrapper.classList.add('grabbing');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragStartPointerX;
+    const dy = e.clientY - dragStartPointerY;
+    if (!dragMoved && Math.hypot(dx, dy) > 5) dragMoved = true;
+    translateX = targetX = dragOriginX + dx;
+    translateY = targetY = dragOriginY + dy;
+
+    const now = performance.now();
+    dragSamples.push({ x: e.clientX, y: e.clientY, t: now });
+    while (dragSamples.length > 5 && now - dragSamples[0].t > 110) {
+      dragSamples.shift();
+    }
+    applyCameraFrame();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!isDragging) return;
     isDragging = false;
     mapWrapper.classList.remove('grabbing');
-}
+    triggerInertiaFromSamples();
+    setTimeout(() => { dragMoved = false; }, 0);
+  });
 
-// Touch support
-let touchStartX = 0;
-let touchStartY = 0;
-let initialPinchDistance = 0;
-let initialScale = 1;
-
-function handleTouchStart(e) {
+  // Touch Pan & Pinch
+  mapWrapper.addEventListener('touchstart', (e) => {
+    if (markerPopup.contains(e.target)) return;
+    flyAnim = null;
+    isInertiaActive = false;
     if (e.touches.length === 1) {
-        // Single finger drag
-        const touch = e.touches[0];
-        isDragging = true;
-        touchStartX = touch.clientX - translateX;
-        touchStartY = touch.clientY - translateY;
+      const t = e.touches[0];
+      isDragging = true;
+      dragMoved = false;
+      dragStartPointerX = t.clientX;
+      dragStartPointerY = t.clientY;
+      dragOriginX = translateX;
+      dragOriginY = translateY;
+      dragSamples = [{ x: t.clientX, y: t.clientY, t: performance.now() }];
     } else if (e.touches.length === 2) {
-        // Two fingers pinch
-        isDragging = false;
-        const touch1 = e.touches[0];
-        const touch2 = e.touches[1];
-        initialPinchDistance = getDistance(touch1, touch2);
-        initialScale = scale;
+      isDragging = false;
+      touchStartDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      touchStartScale = scale;
     }
-}
+  }, { passive: true });
 
-function handleTouchMove(e) {
-    e.preventDefault(); // Default prevented for the map wrapper interaction
-
+  mapWrapper.addEventListener('touchmove', (e) => {
+    if (markerPopup.contains(e.target)) return;
+    e.preventDefault();
     if (e.touches.length === 1 && isDragging) {
-        // Single finger drag
-        const touch = e.touches[0];
-        translateX = touch.clientX - touchStartX;
-        translateY = touch.clientY - touchStartY;
-        updateTransform();
-    } else if (e.touches.length === 2) {
-        // Two fingers pinch
-        const touch1 = e.touches[0];
-        const touch2 = e.touches[1];
-        const currentDistance = getDistance(touch1, touch2);
-
-        if (initialPinchDistance > 0) {
-            const center = getCenter(touch1, touch2);
-            // Calculate new scale based on pinch ratio
-            const scaleFactor = currentDistance / initialPinchDistance;
-            
-            // Calculate zoom relative to the center of the pinch
-            // Current viewport position relative to map origin
-            const rect = mapWrapper.getBoundingClientRect();
-            const pinchCenterX = center.x - rect.left;
-            const pinchCenterY = center.y - rect.top;
-
-            // Apply new scale
-            const newScale = Math.max(0.1, Math.min(initialScale * scaleFactor, 5));
-            
-            // Adjust translation to keep pinch center fixed
-            if (newScale !== scale) {
-                translateX = pinchCenterX - (pinchCenterX - translateX) * (newScale / scale);
-                translateY = pinchCenterY - (pinchCenterY - translateY) * (newScale / scale);
-                scale = newScale;
-                updateTransform();
-            }
-        }
+      const t = e.touches[0];
+      const dx = t.clientX - dragStartPointerX;
+      const dy = t.clientY - dragStartPointerY;
+      if (!dragMoved && Math.hypot(dx, dy) > 5) dragMoved = true;
+      translateX = targetX = dragOriginX + dx;
+      translateY = targetY = dragOriginY + dy;
+      const now = performance.now();
+      dragSamples.push({ x: t.clientX, y: t.clientY, t: now });
+      while (dragSamples.length > 5 && now - dragSamples[0].t > 120) dragSamples.shift();
+      applyCameraFrame();
+    } else if (e.touches.length === 2 && touchStartDist > 0) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+      const rect = mapWrapper.getBoundingClientRect();
+      const cx = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const cy = (t1.clientY + t2.clientY) / 2 - rect.top;
+      const minS = Math.max(0.08, baseScale * 0.35);
+      const newScale = clamp(touchStartScale * (dist / touchStartDist), minS, 6);
+      if (newScale !== scale) {
+        translateX = targetX = cx - (cx - translateX) * (newScale / scale);
+        translateY = targetY = cy - (cy - translateY) * (newScale / scale);
+        scale = targetScale = newScale;
+        applyCameraFrame();
+      }
     }
+  }, { passive: false });
+
+  mapWrapper.addEventListener('touchend', () => {
+    if (isDragging) {
+      isDragging = false;
+      triggerInertiaFromSamples();
+      setTimeout(() => { dragMoved = false; }, 0);
+    }
+  });
+
+  // Click empty canvas closes popup
+  mapWrapper.addEventListener('click', (e) => {
+    if (dragMoved) return;
+    if (markerPopup.contains(e.target)) return;
+    closeAnchoredPopup();
+  });
+
+  // Popup actions
+  popupCloseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAnchoredPopup();
+  });
+
+  popupCenterBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = markers.find(x => String(x.id) === String(activeMarkerId));
+    if (m) selectAndInspectMarker(m, { fly: true });
+  });
+
+  popupCopyLinkBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (!activeMarkerId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('marker', activeMarkerId);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      showToast('已复制该点位直达链接');
+    } catch (_) {
+      showToast('链接已准备: ?marker=' + activeMarkerId);
+    }
+  });
+
+  // Search events
+  searchInput.addEventListener('input', handleSearchInput);
+  searchInput.addEventListener('focus', () => {
+    if (searchInput.value.trim()) handleSearchInput();
+  });
+
+  if (searchClearBtn) {
+    searchClearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      searchClearBtn.style.display = 'none';
+      searchResults.classList.remove('active');
+      searchInput.focus();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+      searchResults.classList.remove('active');
+    }
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (e.key === 'Escape') {
+      searchResults.classList.remove('active');
+      closeAnchoredPopup();
+      if (inInput) document.activeElement.blur();
+      return;
+    }
+    if ((e.key === '/' && !inInput) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+      e.preventDefault();
+      searchInput.focus();
+      return;
+    }
+    if (inInput) return;
+    if (e.key === '+' || e.key === '=') zoomAt(1.25);
+    else if (e.key === '-') zoomAt(1 / 1.25);
+    else if (e.key === '0') resetMapSmooth();
+  });
+
+  window.addEventListener('resize', () => {
+    updatePopupPosition();
+  });
 }
 
-// Helper to calculate distance between two points
-function getDistance(touch1, touch2) {
-    const dx = touch1.clientX - touch2.clientX;
-    const dy = touch1.clientY - touch2.clientY;
-    return Math.sqrt(dx * dx + dy * dy);
+function triggerInertiaFromSamples() {
+  if (dragSamples.length < 2) return;
+  const first = dragSamples[0];
+  const last = dragSamples[dragSamples.length - 1];
+  const dt = last.t - first.t;
+  if (dt <= 0 || dt > 160) return;
+  const vx = (last.x - first.x) / dt;
+  const vy = (last.y - first.y) / dt;
+  if (Math.hypot(vx, vy) > 0.1) {
+    velX = clamp(vx, -2.5, 2.5);
+    velY = clamp(vy, -2.5, 2.5);
+    isInertiaActive = true;
+    ensureCameraLoop();
+  }
 }
 
-// Helper to calculate center between two points
-function getCenter(touch1, touch2) {
-    return {
-        x: (touch1.clientX + touch2.clientX) / 2,
-        y: (touch1.clientY + touch2.clientY) / 2
-    };
+function applyDeepLinkIfPresent() {
+  const params = new URLSearchParams(window.location.search);
+  const markerId = params.get('marker');
+  if (markerId) {
+    const target = markers.find(m => String(m.id) === String(markerId));
+    if (target) {
+      setTimeout(() => selectAndInspectMarker(target, { fly: true }), 120);
+      return;
+    }
+  }
+  const x = parseFloat(params.get('x'));
+  const y = parseFloat(params.get('y'));
+  const z = parseFloat(params.get('z'));
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    const cw = mapWrapper.offsetWidth || window.innerWidth;
+    const ch = mapWrapper.offsetHeight || window.innerHeight;
+    const targetZ = Number.isFinite(z) ? clamp(z, 0.2, 5) : Math.max(baseScale * 2, 1);
+    flyToCamera(targetZ, cw / 2 - x * targetZ, ch / 2 - y * targetZ, 450);
+  }
 }
 
-
-// ============================================
-// 导出功能 (Export Map as JPG)
-// ============================================
-//
-// 设计要点:
-//   1. 范围 (range): viewport = 当前屏幕视野; full = 原图全幅
-//   2. 筛选: 只导出前台"可见"的标记 - 即 showMarkers=true 且类别不在 hiddenCategories
-//   3. 标记信息: 文字标记导出"content" 字段, 图标标记导出"label" 字段
-//   4. 坐标系转换: 屏幕坐标 (translateX + marker.x * scale) 映射到源坐标
-//   5. JPG: 用 canvas 把地图背景 + 标记一起画成位图, toBlob 导出
-//
-// 注意事项:
-//   - 导出过程不阻塞 UI (用 setTimeout 让进度可见)
-//   - 高分辨率原图 (e.g. 4000x3000) 画到 canvas 可能 OOM, 需要降采样
-
+// ============================================================================
+// Export Engine (JPG via html2canvas + Vector PDF via jsPDF/svg2pdf)
+// ============================================================================
 let exportRange = 'viewport';
 let exportFormat = 'jpg';
 
 function openExportModal() {
-    document.getElementById('exportModal').classList.add('active');
-    setExportStatus('', '');
+  document.getElementById('exportModal').classList.add('active');
+  setExportStatus('', '');
 }
 
 function closeExportModal() {
-    document.getElementById('exportModal').classList.remove('active');
+  document.getElementById('exportModal').classList.remove('active');
 }
 
 function setExportStatus(text, kind) {
-    const el = document.getElementById('exportStatus');
-    el.textContent = text || '';
-    el.className = 'export-status' + (kind ? ' ' + kind : '');
+  const el = document.getElementById('exportStatus');
+  el.textContent = text || '';
+  el.className = 'export-status' + (kind ? ' ' + kind : '');
 }
 
-// 筛选"前台可见"的标记
-// 隐藏规则 (跟 updateMarkerVisibility 保持一致):
-//   - showMarkers = false => 全部隐藏
-//   - hiddenCategories.has(marker.category || 'other') => 该类别隐藏
-//     文字标记可能没设 category, 跟 sidebar 一致归到 'other'
 function getVisibleMarkers() {
-    if (!showMarkers) return [];
-    return markers.filter(m => !hiddenCategories.has(m.category || 'other'));
+  return markers.filter(isMarkerVisibleByFilter);
 }
 
-// 准备导出: 直接用 html2canvas 拍前台 DOM (mapWrapper 当前显示状态)
-// 返回 { canvas, visibleMarkers, outW, outH }
-//   - canvas: 拍下来的位图 (跟用户在前台看到的一致)
-//   - visibleMarkers: 前台"可见"的标记列表
-//   - outW, outH: 输出尺寸
-//
-// 原理: 不用 canvas API 重新画 (必然跟 DOM 不一致), 直接用 html2canvas 序列化 DOM 节点.
-// 跟用户"截图前台"行为完全一致.
 async function renderExportCanvas(range) {
-    if (!mapImg.naturalWidth) throw new Error('地图未加载');
-    if (typeof html2canvas !== 'function') throw new Error('html2canvas 未加载');
+  if (!mapImg.naturalWidth) throw new Error('地图未加载');
+  if (typeof html2canvas !== 'function') throw new Error('html2canvas 未加载');
 
-    const wrapperW = mapWrapper.offsetWidth;
-    const wrapperH = mapWrapper.offsetHeight;
+  const wrapperW = mapWrapper.offsetWidth;
+  const wrapperH = mapWrapper.offsetHeight;
+  mapWrapper.classList.add('is-exporting');
 
-    // 提前附加 .is-exporting 类以清空阴影，并确保在 html2canvas 运行前浏览器已完成 Layout / 样式计算
-    mapWrapper.classList.add('is-exporting');
+  let savedState = null;
+  let exportScale = 2;
+  if (range === 'full') {
+    const srcW = mapImg.naturalWidth;
+    const srcH = mapImg.naturalHeight;
+    const tmpScale = Math.min(wrapperW / srcW, wrapperH / srcH);
+    const tmpTx = (wrapperW - srcW * tmpScale) / 2;
+    const tmpTy = (wrapperH - srcH * tmpScale) / 2;
+    savedState = { scale, translateX, translateY, targetScale, targetX, targetY };
+    scale = targetScale = tmpScale;
+    translateX = targetX = tmpTx;
+    translateY = targetY = tmpTy;
+    applyCameraFrame();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    exportScale = Math.max(2, 1 / tmpScale);
+  } else {
+    await new Promise(r => requestAnimationFrame(r));
+  }
 
-    // "完整地图" 模式: 临时把整个源图缩放到 viewport 大小, 拍完恢复
-    // 否则拍出来的只是当前视野 (跟 viewport 模式一样)
-    let savedState = null;
-    let exportScale = 2;
-    if (range === 'full') {
-        const srcW = mapImg.naturalWidth;
-        const srcH = mapImg.naturalHeight;
-        // 临时把地图缩放到 fit wrapper, 居中显示
-        const tmpScale = Math.min(wrapperW / srcW, wrapperH / srcH);
-        const tmpTx = (wrapperW - srcW * tmpScale) / 2;
-        const tmpTy = (wrapperH - srcH * tmpScale) / 2;
-        savedState = {
-            scale,
-            translateX,
-            translateY,
-            mapImageTransform: mapImage.style.transform
-        };
-        // 直接改全局 scale/translate, 让 updateTransform 同步 mapImage.transform + markers 位置
-        scale = tmpScale;
-        translateX = tmpTx;
-        translateY = tmpTy;
-        updateTransform();
-        // 等 transform 跟 markers 都更新完 (两个 raf: 一个 scheduleTransform 的, 一个浏览器 layout)
-        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        exportScale = Math.max(2, 1 / tmpScale);
-    } else {
-        // 即使是可见视野模式，也需要等待一帧以确保 .is-exporting 的 CSS 样式在浏览器中渲染生效
-        await new Promise(r => requestAnimationFrame(r));
-    }
-
-    let canvas;
-    try {
-        canvas = await html2canvas(mapWrapper, {
-            backgroundColor: '#ffffff',
-            // scale: 让导出位图更清晰 (满图时还原到真实分辨率，可见区域为2倍)
-            scale: exportScale,
-            // 不要截到 markersContainer 之外的东西 (如搜索栏 overlay), 但 mapWrapper 本身已经只装地图
-            logging: false,
-            useCORS: true,
-            allowTaint: false
-        });
-    } finally {
-        mapWrapper.classList.remove('is-exporting');
-        // 恢复 scale/translate/transform
-        if (savedState) {
-            scale = savedState.scale;
-            translateX = savedState.translateX;
-            translateY = savedState.translateY;
-            updateTransform();
-        }
-    }
-
-    const visibleMarkers = getVisibleMarkers();
-
-    return {
-        canvas,
-        visibleMarkers,
-        outW: canvas.width,
-        outH: canvas.height,
-        range
-    };
-}
-
-// ============ JPG 导出 ============
-// 把 canvas 编码为 JPEG 并触发下载
-function exportAsJpg(exportData) {
-    return new Promise((resolve, reject) => {
-        exportData.canvas.toBlob(blob => {
-            if (!blob) return reject(new Error('canvas 编码失败'));
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            a.href = url;
-            a.download = `office-map-${ts}.jpg`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            resolve();
-        }, 'image/jpeg', 0.92);
+  let canvas;
+  try {
+    canvas = await html2canvas(mapWrapper, {
+      backgroundColor: '#0d0f12',
+      scale: exportScale,
+      logging: false,
+      useCORS: true,
+      allowTaint: false
     });
+  } finally {
+    mapWrapper.classList.remove('is-exporting');
+    if (savedState) {
+      scale = savedState.scale;
+      translateX = savedState.translateX;
+      translateY = savedState.translateY;
+      targetScale = savedState.targetScale;
+      targetX = savedState.targetX;
+      targetY = savedState.targetY;
+      applyCameraFrame();
+    }
+  }
+
+  const visibleMarkers = getVisibleMarkers();
+  return { canvas, visibleMarkers, outW: canvas.width, outH: canvas.height, range };
 }
 
-// ============ PDF 导出 ============
-// 三层结构: 地图底图(位图) + SVG图标(矢量) / 上传图标(位图) + 文字标签(可搜索文字层)
+function exportAsJpg(exportData) {
+  return new Promise((resolve, reject) => {
+    exportData.canvas.toBlob(blob => {
+      if (!blob) return reject(new Error('canvas 编码失败'));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      a.href = url;
+      a.download = `spatial-map-${ts}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      resolve();
+    }, 'image/jpeg', 0.92);
+  });
+}
 
 let pdfFontBase64 = null;
-let pdfFontName = 'Helvetica';
 
 function arrayBufferToBase64(buffer) {
-    const uint8 = new Uint8Array(buffer);
-    const chunkSize = 0x8000;
-    let binary = '';
-    for (let i = 0; i < uint8.length; i += chunkSize) {
-        binary += String.fromCharCode.apply(null, uint8.subarray(i, i + chunkSize));
-    }
-    return btoa(binary);
+  const uint8 = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < uint8.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, uint8.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }
 
 async function loadPdfFont() {
-    if (pdfFontBase64) return;
-    try {
-        const resp = await fetch('/fonts/NotoSansSC-Regular.ttf');
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const ab = await resp.arrayBuffer();
-        pdfFontBase64 = arrayBufferToBase64(ab);
-    } catch (e) {
-        console.warn('PDF: 中文字体加载失败, 将使用内置字体', e);
-    }
+  if (pdfFontBase64) return;
+  try {
+    const resp = await fetch('/fonts/NotoSansSC-Regular.ttf');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    pdfFontBase64 = arrayBufferToBase64(await resp.arrayBuffer());
+  } catch (e) {
+    console.warn('PDF font load skipped:', e.message);
+  }
 }
 
-function registerPdfFont(doc) {
-    if (!pdfFontBase64) { pdfFontName = 'Helvetica'; doc.setFont('Helvetica'); return; }
-    try {
-        doc.addFileToVFS('NotoSansSC-Regular.ttf', pdfFontBase64);
-        doc.addFont('NotoSansSC-Regular.ttf', 'NotoSansSC', 'normal');
-        doc.setFont('NotoSansSC');
-        pdfFontName = 'NotoSansSC';
-    } catch (e) {
-        console.warn('PDF: 字体注册失败', e);
-        pdfFontName = 'Helvetica'; doc.setFont('Helvetica');
-    }
-}
-
-// 防御性 PDF 字体恢复: svg2pdf.js 的 doc.svg() 会污染 jsPDF 内部字体状态,
-// 每次绘制文字前强制重新注册字体 (VFS + addFont + setFont), 确保中文不乱码.
 function ensurePdfFont(doc) {
-    if (!pdfFontBase64) { doc.setFont('Helvetica'); return; }
-    try {
-        doc.addFileToVFS('NotoSansSC-Regular.ttf', pdfFontBase64);
-        doc.addFont('NotoSansSC-Regular.ttf', 'NotoSansSC', 'normal');
-        doc.setFont('NotoSansSC');
-    } catch (e) {
-        try { doc.setFont('NotoSansSC'); } catch (_) { doc.setFont('Helvetica'); }
-    }
+  if (!pdfFontBase64) { doc.setFont('Helvetica'); return; }
+  try {
+    doc.addFileToVFS('NotoSansSC-Regular.ttf', pdfFontBase64);
+    doc.addFont('NotoSansSC-Regular.ttf', 'NotoSansSC', 'normal');
+    doc.setFont('NotoSansSC');
+  } catch (_) {
+    doc.setFont('Helvetica');
+  }
 }
 
 function loadImageAsync(url) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('图片加载失败'));
-        img.src = url;
-    });
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('图片加载失败'));
+    img.src = url;
+  });
 }
 
 function applyPdfColor(doc, colorStr, type) {
-    if (!colorStr || colorStr === 'transparent') {
-        doc.setGState(new doc.GState({opacity: 0}));
-        return;
+  if (!colorStr || colorStr === 'transparent') {
+    doc.setGState(new doc.GState({ opacity: 0 }));
+    return;
+  }
+  let r = 0, g = 0, b = 0, a = 1.0;
+  if (colorStr.startsWith('#')) {
+    let hex = colorStr.substring(1);
+    if (hex.length === 3 || hex.length === 4) hex = hex.split('').map(c => c + c).join('');
+    if (hex.length >= 6) {
+      r = parseInt(hex.substring(0, 2), 16);
+      g = parseInt(hex.substring(2, 4), 16);
+      b = parseInt(hex.substring(4, 6), 16);
+      if (hex.length === 8) a = parseInt(hex.substring(6, 8), 16) / 255;
     }
-    let r = 0, g = 0, b = 0, a = 1.0;
-    if (colorStr.startsWith('#')) {
-        let hex = colorStr.substring(1);
-        if (hex.length === 3 || hex.length === 4) hex = hex.split('').map(c => c + c).join('');
-        if (hex.length >= 6) {
-            r = parseInt(hex.substring(0, 2), 16);
-            g = parseInt(hex.substring(2, 4), 16);
-            b = parseInt(hex.substring(4, 6), 16);
-            if (hex.length === 8) a = parseInt(hex.substring(6, 8), 16) / 255;
-        }
-    } else if (colorStr.startsWith('rgba') || colorStr.startsWith('rgb')) {
-        const parts = colorStr.match(/[\d.]+/g);
-        if (parts && parts.length >= 3) {
-            r = parseInt(parts[0], 10);
-            g = parseInt(parts[1], 10);
-            b = parseInt(parts[2], 10);
-            if (parts.length >= 4) a = parseFloat(parts[3]);
-        }
-    } else {
-        if (type === 'fill') doc.setFillColor(colorStr);
-        else if (type === 'draw') doc.setDrawColor(colorStr);
-        else doc.setTextColor(colorStr);
-        doc.setGState(new doc.GState({opacity: 1}));
-        return;
+  } else if (colorStr.startsWith('rgb')) {
+    const parts = colorStr.match(/[\d.]+/g);
+    if (parts && parts.length >= 3) {
+      r = parseInt(parts[0], 10);
+      g = parseInt(parts[1], 10);
+      b = parseInt(parts[2], 10);
+      if (parts.length >= 4) a = parseFloat(parts[3]);
     }
-    
-    if (type === 'fill') doc.setFillColor(r, g, b);
-    else if (type === 'draw') doc.setDrawColor(r, g, b);
-    else doc.setTextColor(r, g, b);
-    
-    doc.setGState(new doc.GState({opacity: a}));
+  }
+  if (type === 'fill') doc.setFillColor(r, g, b);
+  else if (type === 'draw') doc.setDrawColor(r, g, b);
+  else doc.setTextColor(r, g, b);
+  doc.setGState(new doc.GState({ opacity: a }));
 }
 
 async function drawSvgToPdf(doc, svgString, x, y, width, height, color) {
-    if (!doc.svg) { console.warn('PDF: svg2pdf.js 未加载'); return; }
-    let svg = svgString;
-    if (color) svg = svg.replace(/currentColor/g, color);
-    if (!svg.includes('xmlns=')) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    const parser = new DOMParser();
-    const svgDoc = parser.parseFromString(svg, 'image/svg+xml');
-    if (svgDoc.querySelector('parsererror')) { console.warn('PDF: SVG 解析失败'); return; }
-    const svgEl = svgDoc.documentElement;
-    svgEl.setAttribute('width', String(width));
-    svgEl.setAttribute('height', String(height));
-    // 用 saveGraphicsState/restoreGraphicsState 包裹 SVG 渲染,
-    // 隔离 svg2pdf.js 对 jsPDF 字体/颜色状态的破坏.
-    try {
-        doc.saveGraphicsState();
-        await doc.svg(svgEl, { x, y, width, height });
-        doc.restoreGraphicsState();
-    } catch (e) {
-        try { doc.restoreGraphicsState(); } catch (_) {}
-        console.warn('PDF: SVG 渲染失败', e);
-    }
+  if (!doc.svg) return;
+  let svg = svgString;
+  if (color) svg = svg.replace(/currentColor/g, color);
+  if (!svg.includes('xmlns=')) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  const svgDoc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  if (svgDoc.querySelector('parsererror')) return;
+  const svgEl = svgDoc.documentElement;
+  svgEl.setAttribute('width', String(width));
+  svgEl.setAttribute('height', String(height));
+  try {
+    doc.saveGraphicsState();
+    await doc.svg(svgEl, { x, y, width, height });
+    doc.restoreGraphicsState();
+  } catch (_) {
+    try { doc.restoreGraphicsState(); } catch (__) {}
+  }
 }
 
 async function drawIconMarkerPdf(doc, marker, mx, my, sizeMul, pdfH) {
-    const markerScale = marker.scale || 1.0;
-    const type = iconTypes[marker.category] || iconTypes.other || {};
-    const baseUnit = markerScale * sizeMul;
-    const showIcon = marker.showIcon !== false;
-    const hasLabel = marker.showLabel !== false && !!marker.label;
-    const iconSize = showIcon ? MARKER_BASE_SIZE * baseUnit : 0;
-    const fontSize = Math.max(6, MARKER_FONT_BASE * baseUnit);
-    const padding = 4 * baseUnit;
-    const bgColor = type.bgColor || '#f8f9fa';
-    const isTransparent = bgColor === 'transparent';
-    const iconColor = (type && type.color) ? type.color : '#9e9e9e';
-    const textColor = type.textColor || '#333333';
+  const markerScale = marker.scale || 1.0;
+  const type = getCategoryMeta(marker.category);
+  const baseUnit = markerScale * sizeMul;
+  const showIcon = marker.showIcon !== false;
+  const hasLabel = marker.showLabel !== false && !!marker.label;
+  const iconSize = showIcon ? MARKER_BASE_SIZE * baseUnit : 0;
+  const fontSize = Math.max(6, MARKER_FONT_BASE * baseUnit);
+  const accentColor = type.color || '#e0b25b';
+  const iconKey = type.icon || marker.category || 'other';
+  const isLightFill = /^#(e0b25b|facc15|fbbf24|ffd|ffeb|fef|fff)/i.test(accentColor);
+  const glyphInk = isLightFill ? '#14171e' : '#ffffff';
 
+  if (showIcon) {
+    const badgeX = mx - iconSize / 2;
+    const badgeY = my - iconSize / 2;
+    if (type.imageUrl) {
+      try {
+        const img = await loadImageAsync(type.imageUrl);
+        doc.addImage(img, 'PNG', badgeX, badgeY, iconSize, iconSize);
+      } catch (_) {}
+    } else {
+      applyPdfColor(doc, accentColor, 'fill');
+      applyPdfColor(doc, '#111419', 'draw');
+      doc.setLineWidth(Math.max(0.4, 1.8 * baseUnit));
+      if (iconKey === 'printer' || iconKey === 'shredder' || iconKey === 'server' || iconKey === 'console' || iconKey === 'camera' || iconKey === 'screen' || iconKey === 'tv') {
+        const r = iconSize * 0.22;
+        doc.roundedRect(badgeX, badgeY, iconSize, iconSize, r, r, 'FD');
+      } else {
+        doc.circle(mx, my, iconSize * 0.45, 'FD');
+      }
+      doc.setGState(new doc.GState({ opacity: 1 }));
+      const svgStr = SVG_ICONS[iconKey] || SVG_ICONS.other;
+      if (svgStr) {
+        const innerSize = iconSize * 0.6;
+        await drawSvgToPdf(doc, svgStr, mx - innerSize / 2, my - innerSize / 2, innerSize, innerSize, glyphInk);
+      }
+    }
+  }
+  if (hasLabel) {
     ensurePdfFont(doc);
     doc.setFontSize(fontSize);
     const labelText = marker.label || '';
-    const labelWidth = hasLabel ? doc.getTextWidth(labelText) : 0;
-    const labelPadLeft = hasLabel ? (showIcon ? 4 * baseUnit : 8 * baseUnit) : 0;
-    const labelPadRight = hasLabel ? 10 * baseUnit : 0;
+    const pos = marker.labelPosition || 'top';
+    const ox = (Number(marker.labelOffsetX) || 0) * baseUnit;
+    const oy = (Number(marker.labelOffsetY) || 0) * baseUnit;
+    let textX = mx + ox;
+    let textY = my + oy;
+    let align = 'center';
+    let baseline = 'middle';
 
-    const capsuleW = showIcon
-        ? padding + iconSize + (hasLabel ? labelPadLeft + labelWidth + labelPadRight : padding)
-        : (hasLabel ? labelPadLeft + labelWidth + labelPadRight : padding * 2);
-    const capsuleH = (showIcon ? iconSize : fontSize) + 2 * padding;
-    const borderRadius = Math.min(capsuleH / 2, 30 * baseUnit);
-    const capsuleX = mx - capsuleW / 2;
-    const capsuleY = my - capsuleH / 2;
-
-    const rotation = marker.rotation || 0;
-    if (rotation !== 0) {
-        doc.saveGraphicsState();
-        const rad = rotation * Math.PI / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const cx = mx;
-        const cy = my;
-        const cy_pdf = pdfH - cy;
-        const m = doc.Matrix(cos, -sin, sin, cos, cx - cx * cos - cy_pdf * sin, cy_pdf + cx * sin - cy_pdf * cos);
-        doc.setCurrentTransformationMatrix(m);
+    if (showIcon && pos !== 'custom') {
+      const half = iconSize / 2;
+      const gapY = 4 * baseUnit;
+      const gapX = 5 * baseUnit;
+      const diagX = 4 * baseUnit;
+      const diagY = 3 * baseUnit;
+      switch (pos) {
+        case 'bottom': textY = my + half + gapY + oy; align = 'center'; baseline = 'top'; break;
+        case 'left': textX = mx - half - gapX + ox; align = 'right'; baseline = 'middle'; break;
+        case 'right': textX = mx + half + gapX + ox; align = 'left'; baseline = 'middle'; break;
+        case 'top-left': textX = mx - half - diagX + ox; textY = my - half - diagY + oy; align = 'right'; baseline = 'bottom'; break;
+        case 'top-right': textX = mx + half + diagX + ox; textY = my - half - diagY + oy; align = 'left'; baseline = 'bottom'; break;
+        case 'bottom-left': textX = mx - half - diagX + ox; textY = my + half + diagY + oy; align = 'right'; baseline = 'top'; break;
+        case 'bottom-right': textX = mx + half + diagX + ox; textY = my + half + diagY + oy; align = 'left'; baseline = 'top'; break;
+        case 'top':
+        default: textY = my - half - gapY + oy; align = 'center'; baseline = 'bottom'; break;
+      }
     }
 
-    if (!isTransparent) {
-        applyPdfColor(doc, bgColor, 'fill');
-        doc.roundedRect(capsuleX, capsuleY, capsuleW, capsuleH, borderRadius, borderRadius, 'F');
-        doc.setGState(new doc.GState({opacity: 1}));
-        
-        applyPdfColor(doc, 'rgba(200,200,200,0.5)', 'draw');
-        doc.setLineWidth(0.5);
-        doc.roundedRect(capsuleX, capsuleY, capsuleW, capsuleH, borderRadius, borderRadius, 'S');
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-
-    const iconX = capsuleX + padding;
-    const iconY = capsuleY + (capsuleH - iconSize) / 2;
-
-    if (showIcon) {
-        if (type.imageUrl) {
-            try {
-                const img = await loadImageAsync(type.imageUrl);
-                doc.addImage(img, 'PNG', iconX, iconY, iconSize, iconSize);
-            } catch (e) { console.warn('PDF: 自定义图标加载失败:', type.imageUrl); }
-        } else {
-            const svgKey = (type && type.icon) ? type.icon : 'other';
-            const svgStr = SVG_ICONS[svgKey] || SVG_ICONS.other;
-            if (svgStr) await drawSvgToPdf(doc, svgStr, iconX, iconY, iconSize, iconSize, iconColor);
-        }
-    }
-
-    if (hasLabel) {
-        ensurePdfFont(doc);
-        doc.setFontSize(fontSize);
-        applyPdfColor(doc, textColor, 'text');
-        const textX = showIcon ? (iconX + iconSize + labelPadLeft) : (capsuleX + labelPadLeft);
-        const textY = capsuleY + capsuleH / 2;
-        doc.text(labelText, textX, textY, { baseline: 'middle' });
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-
-    if (rotation !== 0) {
-        doc.restoreGraphicsState();
-    }
+    // Subtle dark halo + crisp white label matching on-screen legend
+    const d = Math.max(0.35, 0.55 * baseUnit);
+    applyPdfColor(doc, '#0d1015', 'text');
+    doc.text(labelText, textX - d, textY, { align, baseline });
+    doc.text(labelText, textX + d, textY, { align, baseline });
+    doc.text(labelText, textX, textY - d, { align, baseline });
+    doc.text(labelText, textX, textY + d, { align, baseline });
+    applyPdfColor(doc, '#ffffff', 'text');
+    doc.text(labelText, textX, textY, { align, baseline });
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  }
 }
 
-async function drawTextMarkerPdf(doc, marker, mx, my, sizeMul, pdfH) {
-    const markerScale = marker.scale || 1.0;
-    const baseW = (marker.width || (48 * markerScale)) * sizeMul;
-    const baseH = (marker.height || (32 * markerScale)) * sizeMul;
-    const fontSize = Math.max(6, (marker.fontSize || 14) * sizeMul);
-    const rectX = mx - baseW / 2;
-    const rectY = my - baseH / 2;
-
-    const rotation = marker.rotation || 0;
-    if (rotation !== 0) {
-        doc.saveGraphicsState();
-        const rad = rotation * Math.PI / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const cy_pdf = pdfH - my;
-        const m = doc.Matrix(cos, -sin, sin, cos, mx - mx * cos - cy_pdf * sin, cy_pdf + mx * sin - cy_pdf * cos);
-        doc.setCurrentTransformationMatrix(m);
-    }
-
-    const bgColor = marker.bgColor || '';
-    if (bgColor && bgColor !== 'transparent') {
-        applyPdfColor(doc, bgColor, 'fill');
-        doc.rect(rectX, rectY, baseW, baseH, 'F');
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-    const borderColor = marker.borderColor || '';
-    const borderWidth = (marker.borderWidth != null) ? marker.borderWidth * sizeMul : sizeMul;
-    if (borderColor && borderColor !== 'transparent' && borderWidth > 0) {
-        applyPdfColor(doc, borderColor, 'draw');
-        doc.setLineWidth(borderWidth);
-        doc.rect(rectX, rectY, baseW, baseH, 'S');
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-    const content = marker.content || marker.label || '';
-    const textColor = marker.textColor || '#333333';
-    if (content) {
-        ensurePdfFont(doc);
-        doc.setFontSize(fontSize);
-        applyPdfColor(doc, textColor, 'text');
-        doc.text(content, mx, my, { align: 'center', baseline: 'middle' });
-        doc.setGState(new doc.GState({opacity: 1}));
-    }
-
-    if (rotation !== 0) {
-        doc.restoreGraphicsState();
-    }
-}
-
-async function drawShapeMarkerPdf(doc, marker, mx, my, sizeMul, pdfH) {
-    const markerScale = marker.scale || 1.0;
-    const baseW = (marker.width || (48 * markerScale)) * sizeMul;
-    const baseH = (marker.height || (32 * markerScale)) * sizeMul;
-    const shapeX = mx - baseW / 2;
-    const shapeY = my - baseH / 2;
-
-    const rotation = marker.rotation || 0;
-    if (rotation !== 0) {
-        doc.saveGraphicsState();
-        const rad = rotation * Math.PI / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const cy_pdf = pdfH - my;
-        const m = doc.Matrix(cos, -sin, sin, cos, mx - mx * cos - cy_pdf * sin, cy_pdf + mx * sin - cy_pdf * cos);
-        doc.setCurrentTransformationMatrix(m);
-    }
-
-    const svgString = buildShapeSvg(marker);
-    if (svgString) await drawSvgToPdf(doc, svgString, shapeX, shapeY, baseW, baseH, null);
-
-    if (rotation !== 0) {
-        doc.restoreGraphicsState();
-    }
-}
-
-async function drawFillMarkerPdf(doc, marker, mx, my, sizeMul, pdfH) {
-    const points = sanitizeFillPoints(marker.points);
-    const bbox = computePolygonBBox(points);
-    if (!bbox || points.length < 3) return;
-
-    const markerScale = marker.scale || 1.0;
-    const factor = markerScale * sizeMul;
-    const scaledPoints = points.map(point => ({
-        x: mx + point.x * factor,
-        y: my + point.y * factor
-    }));
-    const firstPoint = scaledPoints[0];
-    const vectors = [];
-    for (let index = 1; index < scaledPoints.length; index++) {
-        vectors.push([
-            scaledPoints[index].x - scaledPoints[index - 1].x,
-            scaledPoints[index].y - scaledPoints[index - 1].y
-        ]);
-    }
-
-    const rotation = marker.rotation || 0;
-    if (rotation !== 0) {
-        doc.saveGraphicsState();
-        const radians = rotation * Math.PI / 180;
-        const cos = Math.cos(radians);
-        const sin = Math.sin(radians);
-        const pdfCenterY = pdfH - my;
-        const matrix = doc.Matrix(
-            cos,
-            -sin,
-            sin,
-            cos,
-            mx - mx * cos - pdfCenterY * sin,
-            pdfCenterY + mx * sin - pdfCenterY * cos
-        );
-        doc.setCurrentTransformationMatrix(matrix);
-    }
-
-    const fillColor = marker.fillColor || '#4a90e280';
-    if (fillColor !== 'transparent') {
-        applyPdfColor(doc, fillColor, 'fill');
-        doc.lines(vectors, firstPoint.x, firstPoint.y, [1, 1], 'F', true);
-        doc.setGState(new doc.GState({ opacity: 1 }));
-    }
-
-    const strokeColor = marker.strokeColor || '#222222ff';
-    const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
-    if (strokeColor !== 'transparent' && strokeWidth > 0) {
-        applyPdfColor(doc, strokeColor, 'draw');
-        doc.setLineWidth(Math.max(0.25, strokeWidth * sizeMul));
-        doc.setLineJoin('round');
-        doc.lines(vectors, firstPoint.x, firstPoint.y, [1, 1], 'S', true);
-        doc.setGState(new doc.GState({ opacity: 1 }));
-    }
-
-    const content = marker.textContent || marker.label || '';
-    if (content) {
-        const layout = getFillTextLayout(bbox, marker.textPosition);
-        const align = layout.textAnchor === 'start' ? 'left' : layout.textAnchor === 'end' ? 'right' : 'center';
-        const baseline = layout.dominantBaseline === 'hanging' ? 'top' : layout.dominantBaseline === 'auto' ? 'bottom' : 'middle';
-        ensurePdfFont(doc);
-        doc.setFontSize(Math.max(6, (marker.fontSize || 16) * factor));
-        applyPdfColor(doc, marker.textColor || '#222222ff', 'text');
-        doc.text(content, mx + layout.x * factor, my + layout.y * factor, { align, baseline });
-        doc.setGState(new doc.GState({ opacity: 1 }));
-    }
-
-    if (rotation !== 0) doc.restoreGraphicsState();
+async function drawFillMarkerPdf(doc, marker, mx, my, sizeMul) {
+  const points = sanitizeFillPoints(marker.points);
+  const bbox = computePolygonBBox(points);
+  if (!bbox || points.length < 3) return;
+  const factor = (marker.scale || 1.0) * sizeMul;
+  const scaled = points.map(p => ({ x: mx + p.x * factor, y: my + p.y * factor }));
+  const vectors = [];
+  for (let i = 1; i < scaled.length; i++) {
+    vectors.push([scaled[i].x - scaled[i - 1].x, scaled[i].y - scaled[i - 1].y]);
+  }
+  const fillColor = marker.fillColor || '#e0b25b28';
+  if (fillColor !== 'transparent') {
+    applyPdfColor(doc, fillColor, 'fill');
+    doc.lines(vectors, scaled[0].x, scaled[0].y, [1, 1], 'F', true);
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  }
+  const strokeColor = marker.strokeColor || '#e0b25bcc';
+  const strokeWidth = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
+  if (strokeColor !== 'transparent' && strokeWidth > 0) {
+    applyPdfColor(doc, strokeColor, 'draw');
+    doc.setLineWidth(Math.max(0.25, strokeWidth * sizeMul));
+    doc.lines(vectors, scaled[0].x, scaled[0].y, [1, 1], 'S', true);
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  }
+  const content = marker.textContent || marker.label || '';
+  if (content) {
+    const layout = getFillTextLayout(bbox, marker.textPosition);
+    const align = layout.textAnchor === 'start' ? 'left' : layout.textAnchor === 'end' ? 'right' : 'center';
+    const baseline = layout.dominantBaseline === 'hanging' ? 'top' : layout.dominantBaseline === 'auto' ? 'bottom' : 'middle';
+    ensurePdfFont(doc);
+    doc.setFontSize(Math.max(6, (marker.fontSize || 16) * factor));
+    applyPdfColor(doc, marker.textColor || '#e0b25bff', 'text');
+    doc.text(content, mx + layout.x * factor, my + layout.y * factor, { align, baseline });
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  }
 }
 
 async function exportAsPdf(range) {
-    if (!mapImg.naturalWidth) throw new Error('地图未加载');
-    if (!window.jspdf) throw new Error('jsPDF 库未加载, 请检查网络连接');
-    const { jsPDF } = window.jspdf;
-    const srcW = mapImg.naturalWidth;
-    const srcH = mapImg.naturalHeight;
-    const sizeMul = globalMarkerSizeMultiplier || 1.0;
+  if (!mapImg.naturalWidth) throw new Error('地图未加载');
+  if (!window.jspdf) throw new Error('jsPDF 库未加载');
+  const { jsPDF } = window.jspdf;
+  const srcW = mapImg.naturalWidth;
+  const srcH = mapImg.naturalHeight;
+  const sizeMul = globalMarkerSizeMultiplier || 1.0;
 
-    let pdfW, pdfH, offsetX = 0, offsetY = 0;
-    if (range === 'full') {
-        pdfW = srcW; pdfH = srcH;
+  let pdfW, pdfH, offsetX = 0, offsetY = 0;
+  if (range === 'full') {
+    pdfW = srcW; pdfH = srcH;
+  } else {
+    const vw = mapWrapper.offsetWidth;
+    const vh = mapWrapper.offsetHeight;
+    const vx = Math.max(0, -translateX / scale);
+    const vy = Math.max(0, -translateY / scale);
+    const vx2 = Math.min(srcW, (-translateX + vw) / scale);
+    const vy2 = Math.min(srcH, (-translateY + vh) / scale);
+    pdfW = vx2 - vx; pdfH = vy2 - vy;
+    offsetX = vx; offsetY = vy;
+  }
+  if (pdfW <= 0 || pdfH <= 0) throw new Error('可见区域为空');
+
+  const doc = new jsPDF({
+    orientation: pdfW > pdfH ? 'landscape' : 'portrait',
+    unit: 'pt',
+    format: [pdfW, pdfH],
+    compress: true
+  });
+  ensurePdfFont(doc);
+
+  const bgCanvas = document.createElement('canvas');
+  if (range === 'full') {
+    bgCanvas.width = srcW; bgCanvas.height = srcH;
+    bgCanvas.getContext('2d').drawImage(mapImg, 0, 0, srcW, srcH);
+  } else {
+    bgCanvas.width = Math.round(pdfW); bgCanvas.height = Math.round(pdfH);
+    bgCanvas.getContext('2d').drawImage(mapImg, offsetX, offsetY, pdfW, pdfH, 0, 0, Math.round(pdfW), Math.round(pdfH));
+  }
+  doc.addImage(bgCanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pdfW, pdfH);
+
+  const visibleMarkers = getVisibleMarkers().slice().sort((a, b) => (parseInt(a.zIndex, 10) || 0) - (parseInt(b.zIndex, 10) || 0));
+  for (const marker of visibleMarkers) {
+    const mx = marker.x - offsetX;
+    const my = marker.y - offsetY;
+    if (mx < -300 || mx > pdfW + 300 || my < -300 || my > pdfH + 300) continue;
+    if (marker.type === 'fill') await drawFillMarkerPdf(doc, marker, mx, my, sizeMul);
+    else if (marker.type === 'shape') {
+      const svg = buildShapeSvg(marker);
+      const w = (marker.width || 48 * (marker.scale || 1)) * sizeMul;
+      const h = (marker.height || 32 * (marker.scale || 1)) * sizeMul;
+      if (svg) await drawSvgToPdf(doc, svg, mx - w / 2, my - h / 2, w, h, null);
+    } else if (marker.type === 'text') {
+      ensurePdfFont(doc);
+      doc.setFontSize(Math.max(6, (marker.fontSize || 14) * sizeMul));
+      applyPdfColor(doc, marker.textColor || '#f2f4f8', 'text');
+      doc.text(marker.content || marker.label || '', mx, my, { align: 'center', baseline: 'middle' });
+      doc.setGState(new doc.GState({ opacity: 1 }));
     } else {
-        const wrapperW = mapWrapper.offsetWidth;
-        const wrapperH = mapWrapper.offsetHeight;
-        const vx = Math.max(0, -translateX / scale);
-        const vy = Math.max(0, -translateY / scale);
-        const vx2 = Math.min(srcW, (-translateX + wrapperW) / scale);
-        const vy2 = Math.min(srcH, (-translateY + wrapperH) / scale);
-        pdfW = vx2 - vx; pdfH = vy2 - vy;
-        offsetX = vx; offsetY = vy;
+      await drawIconMarkerPdf(doc, marker, mx, my, sizeMul, pdfH);
     }
-    if (pdfW <= 0 || pdfH <= 0) throw new Error('可见区域为空');
+  }
 
-    const doc = new jsPDF({
-        orientation: pdfW > pdfH ? 'landscape' : 'portrait',
-        unit: 'pt', format: [pdfW, pdfH], compress: true
-    });
-    registerPdfFont(doc);
-
-    // Layer 1: background
-    setExportStatus('正在绘制地图底图...');
-    await new Promise(r => setTimeout(r, 30));
-    try {
-        const bgCanvas = document.createElement('canvas');
-        if (range === 'full') {
-            bgCanvas.width = srcW; bgCanvas.height = srcH;
-            bgCanvas.getContext('2d').drawImage(mapImg, 0, 0, srcW, srcH);
-        } else {
-            bgCanvas.width = Math.round(pdfW); bgCanvas.height = Math.round(pdfH);
-            bgCanvas.getContext('2d').drawImage(mapImg, offsetX, offsetY, pdfW, pdfH, 0, 0, Math.round(pdfW), Math.round(pdfH));
-        }
-        doc.addImage(bgCanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pdfW, pdfH);
-    } catch (e) { console.warn('PDF: 地图底图绘制失败', e); }
-
-    // Layer 2+3: markers
-    const visibleMarkers = getVisibleMarkers().slice();
-    visibleMarkers.sort((a, b) => {
-        const zA = parseInt(a.zIndex, 10) || 0;
-        const zB = parseInt(b.zIndex, 10) || 0;
-        return zA - zB;
-    });
-    const total = visibleMarkers.length;
-    let drawn = 0;
-    for (const marker of visibleMarkers) {
-        const mx = marker.x - offsetX;
-        const my = marker.y - offsetY;
-        if (mx < -300 || mx > pdfW + 300 || my < -300 || my > pdfH + 300) continue;
-        try {
-            if (marker.type === 'text') await drawTextMarkerPdf(doc, marker, mx, my, sizeMul, pdfH);
-            else if (marker.type === 'shape') await drawShapeMarkerPdf(doc, marker, mx, my, sizeMul, pdfH);
-            else if (marker.type === 'fill') await drawFillMarkerPdf(doc, marker, mx, my, sizeMul, pdfH);
-            else await drawIconMarkerPdf(doc, marker, mx, my, sizeMul, pdfH);
-            drawn++;
-            if (drawn % 10 === 0) {
-                setExportStatus(`正在绘制标记 (${drawn}/${total})...`);
-                await new Promise(r => setTimeout(r, 10));
-            }
-        } catch (e) { console.warn('PDF: 标记绘制失败:', marker.id, e); }
-    }
-
-    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    doc.save(`office-map-${ts}.pdf`);
-    return { visibleMarkers, outW: Math.round(pdfW), outH: Math.round(pdfH) };
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  doc.save(`spatial-map-${ts}.pdf`);
+  return { visibleMarkers, outW: Math.round(pdfW), outH: Math.round(pdfH) };
 }
 
-// ============ 主入口 ============
 async function performExport() {
-    const range = exportRange;
-    const format = exportFormat;
-    const confirmBtn = document.getElementById('exportConfirmBtn');
-    const cancelBtn = document.getElementById('exportCancelBtn');
-    confirmBtn.disabled = true;
-    cancelBtn.disabled = true;
-    setExportStatus('正在准备...');
+  const confirmBtn = document.getElementById('exportConfirmBtn');
+  const cancelBtn = document.getElementById('exportCancelBtn');
+  confirmBtn.disabled = true;
+  cancelBtn.disabled = true;
+  setExportStatus('正在准备导出...');
 
-    try {
-        await new Promise(r => setTimeout(r, 50));
-        if (format === 'pdf') {
-            setExportStatus('正在加载字体...');
-            await loadPdfFont();
-            await new Promise(r => setTimeout(r, 50));
-            setExportStatus('正在生成 PDF...');
-            await new Promise(r => setTimeout(r, 50));
-            const result = await exportAsPdf(range);
-            const mc = result.visibleMarkers.length;
-            setExportStatus(`✓ PDF 导出完成 (${result.outW}×${result.outH}, ${mc} 个标记)`, 'success');
-        } else {
-            setExportStatus('正在加载图标...');
-            await new Promise(r => setTimeout(r, 50));
-            const exportData = await renderExportCanvas(range);
-            const mc = exportData.visibleMarkers.length;
-            setExportStatus(`正在生成 JPG (${exportData.outW}×${exportData.outH}, ${mc} 个标记)...`);
-            await new Promise(r => setTimeout(r, 50));
-            await exportAsJpg(exportData);
-            setExportStatus(`✓ 导出完成 (${mc} 个标记)`, 'success');
-        }
-        setTimeout(() => closeExportModal(), 1500);
-    } catch (err) {
-        console.error('Export failed:', err);
-        setExportStatus(`✗ 导出失败: ${err.message}`, 'error');
-    } finally {
-        confirmBtn.disabled = false;
-        cancelBtn.disabled = false;
+  try {
+    await new Promise(r => setTimeout(r, 40));
+    if (exportFormat === 'pdf') {
+      setExportStatus('正在加载字体与矢量...');
+      await loadPdfFont();
+      const res = await exportAsPdf(exportRange);
+      setExportStatus(`✓ PDF 导出完成 (${res.outW}×${res.outH}, ${res.visibleMarkers.length} 个点位)`, 'success');
+    } else {
+      setExportStatus('正在渲染高清画布...');
+      const data = await renderExportCanvas(exportRange);
+      await exportAsJpg(data);
+      setExportStatus(`✓ JPG 导出完成 (${data.outW}×${data.outH}, ${data.visibleMarkers.length} 个点位)`, 'success');
     }
+    setTimeout(closeExportModal, 1300);
+  } catch (err) {
+    setExportStatus('✗ 导出失败: ' + err.message, 'error');
+  } finally {
+    confirmBtn.disabled = false;
+    cancelBtn.disabled = false;
+  }
 }
 
-// 绑定导出按钮事件
 function setupExportButton() {
-    const btn = document.getElementById('exportBtn');
-    const modal = document.getElementById('exportModal');
-    const cancelBtn = document.getElementById('exportCancelBtn');
-    const confirmBtn = document.getElementById('exportConfirmBtn');
-    const rangeGrid = document.getElementById('exportRangeGrid');
-    const formatGrid = document.getElementById('exportFormatGrid');
+  const btn = document.getElementById('exportBtn');
+  const modal = document.getElementById('exportModal');
+  const cancelBtn = document.getElementById('exportCancelBtn');
+  const closeX = document.getElementById('exportCloseX');
+  const confirmBtn = document.getElementById('exportConfirmBtn');
+  const rangeGrid = document.getElementById('exportRangeGrid');
+  const formatGrid = document.getElementById('exportFormatGrid');
 
-    btn.addEventListener('click', openExportModal);
-    cancelBtn.addEventListener('click', closeExportModal);
-    confirmBtn.addEventListener('click', performExport);
+  if (btn) btn.addEventListener('click', openExportModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeExportModal);
+  if (closeX) closeX.addEventListener('click', closeExportModal);
+  if (confirmBtn) confirmBtn.addEventListener('click', performExport);
+  if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) closeExportModal(); });
 
-    // 点击 backdrop 关闭
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) closeExportModal();
+  if (formatGrid) {
+    formatGrid.addEventListener('click', (e) => {
+      const card = e.target.closest('.export-option-card');
+      if (!card) return;
+      exportFormat = card.dataset.format;
+      formatGrid.querySelectorAll('.export-option-card').forEach(c => c.classList.toggle('selected', c === card));
     });
-
-    // 格式选择 (JPG / PDF)
-    if (formatGrid) {
-        formatGrid.addEventListener('click', (e) => {
-            const card = e.target.closest('.export-format-card');
-            if (!card) return;
-            exportFormat = card.dataset.format;
-            formatGrid.querySelectorAll('.export-format-card').forEach(c => c.classList.toggle('selected', c === card));
-        });
-    }
-
-    // 范围选择
+  }
+  if (rangeGrid) {
     rangeGrid.addEventListener('click', (e) => {
-        const card = e.target.closest('.export-range-card');
-        if (!card) return;
-        exportRange = card.dataset.range;
-        rangeGrid.querySelectorAll('.export-range-card').forEach(c => c.classList.toggle('selected', c === card));
+      const card = e.target.closest('.export-option-card');
+      if (!card) return;
+      exportRange = card.dataset.range;
+      rangeGrid.querySelectorAll('.export-option-card').forEach(c => c.classList.toggle('selected', c === card));
     });
+  }
 }
 
-// Initialize app
+// Start
 init();
-setupExportButton();
-

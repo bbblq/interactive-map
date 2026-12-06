@@ -258,6 +258,13 @@ const validateMarker = [
   body('label').optional({ values: 'null' }).isString().trim().isLength({ max: 100 }),
   body('type').optional().isIn(['icon', 'text', 'shape', 'fill']),
   body('category').optional({ values: 'null' }).isString().trim().isLength({ max: 50 }),
+  body('status').optional({ values: 'null' }).isIn(['', 'normal', 'online', 'busy', 'offline', 'maintenance']),
+  body('deviceCode').optional({ values: 'null' }).isString().trim().isLength({ max: 80 }),
+  body('controlUrl').optional({ values: 'null' }).isString().trim().isLength({ max: 500 }),
+  body('linkedMarkerIds').optional({ values: 'null' }).isArray({ max: 100 }),
+  body('labelPosition').optional({ values: 'null' }).isIn(['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right', 'custom']),
+  body('labelOffsetX').optional({ values: 'null' }).isNumeric(),
+  body('labelOffsetY').optional({ values: 'null' }).isNumeric(),
   body('points').custom((points, { req }) => {
     if (req.body.type !== 'fill') return true;
     if (!Array.isArray(points) || points.length < 3 || points.length > 500) {
@@ -389,6 +396,22 @@ app.get('/api/views', requireAuth, (req, res) => {
   }
 });
 
+// Get public view list for frontend view switcher
+app.get('/api/views/public', (req, res) => {
+  try {
+    const views = db.getViews().map(v => ({
+      id: v.id,
+      name: v.name,
+      route: v.route,
+      isMain: !!v.isMain,
+      categories: v.categories || []
+    }));
+    res.json(views);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to load public views' });
+  }
+});
+
 // Get a specific view by route (public)
 app.get('/api/view/:route', (req, res) => {
   try {
@@ -413,6 +436,8 @@ app.get('/api/view/:route', (req, res) => {
         view.tagGroupMarkerIds = [...new Set(tagGroupMarkerIds)];
       }
       res.json(view);
+    } else if (req.params.route === '__main__') {
+      res.json(null);
     } else {
       res.status(404).json({ error: 'View not found' });
     }

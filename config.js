@@ -29,9 +29,11 @@ module.exports = {
   // Cache Configuration
   CACHE_TTL: 5000, // 5 seconds
 
-  // Rate Limiting
+  // Session & Rate Limiting
+  SESSION_MAX_AGE: 7 * 24 * 60 * 60 * 1000, // 7 days
+  RATE_LIMIT_WINDOW: 15 * 60 * 1000, // 15 minutes
   RATE_LIMIT_WINDOW_MS: 15 * 60 * 1000, // 15 minutes
-  RATE_LIMIT_MAX_REQUESTS: 100, // max 100 requests per window
+  RATE_LIMIT_MAX_REQUESTS: 1000, // generous limit for interactive map usage
 
   // Get admin password
   // Priority: SQLite settings (adminPasswordHash) > environment variable

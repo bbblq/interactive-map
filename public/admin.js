@@ -94,6 +94,19 @@ let markerStartX = 0;
 let markerStartY = 0;
 let markerStartScale = 1.0;
 
+// Icon <-> Label free drag state
+let isDraggingLabel = false;
+let labelDragHistoryPushed = false;
+let labelDragMarker = null;
+let labelDragMarkerEl = null;
+let labelDragEl = null;
+let labelDragStartClientX = 0;
+let labelDragStartClientY = 0;
+let labelDragStartOx = 0;
+let labelDragStartOy = 0;
+let labelDragUnitRatio = 1;
+let labelDragRotationRad = 0;
+
 // [优化] 拖拽阈值: 鼠标移动超过这个像素才认为是 drag, 否则仅仅是点选
 //   zoom 后标记很大, 这个阈值可以避免误碰就跳
 const DRAG_THRESHOLD = 4;
@@ -225,27 +238,8 @@ window.undoLastChange = undoLastChange;
 window.redoLastChange = redoLastChange;
 
 
-// SVG Icons Library
-const SVG_ICONS = {
-    printer: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>`,
-    shredder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="10" rx="1"/><path d="M6 12v2m4-2v2m4-2v2m4-2v2M6 18v3m4-3v3m4-3v3m4-3v3"/></svg>`,
-    tv: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/></svg>`,
-    screen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`,
-    server: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`,
-    console: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8l4 4-4 4M12 16h6"/></svg>`,
-    icemaker: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18M7 7l10 10M17 7L7 17"/></svg>`,
-    water: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"/></svg>`,
-    snacks: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>`,
-    person: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5.5 21v-2a7.5 7.5 0 0115 0v2"/></svg>`,
-    meeting: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>`,
-    coffee: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg>`,
-    area: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 18L6 6l11-2 4 8-7 8z"/><path d="M8 15l4-6 5 4"/></svg>`,
-    other: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
-    // 无线 AP: 中心点 + 左右 2 道信号弧 (经典 AP 图标)
-    wifi: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a10 10 0 0 0 0 13"/><path d="M18.5 5.5a10 10 0 0 1 0 13"/></svg>`,
-    // 摄像头: 方形机身 + 右侧镜头 (Feather video)
-    camera: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`
-};
+// SVG Icons Library (loaded from shared icons.js)
+const SVG_ICONS = window.SVG_ICONS || {};
 
 // 形状标记: 生成 SVG 几何形状 (rect / circle / arrow)
 // 跟 app.js buildShapeSvg 保持一致, 字段: shape, fillColor, strokeColor, strokeWidth
@@ -1036,6 +1030,18 @@ async function loadMarkers() {
                 deselectMarker();
             }
         }
+
+        // Handle ?edit=<markerId> deep link once on initial load
+        if (!window._handledEditDeepLink) {
+            window._handledEditDeepLink = true;
+            const editParam = new URLSearchParams(window.location.search).get('edit');
+            if (editParam) {
+                const target = markers.find(m => String(m.id) === String(editParam));
+                if (target) {
+                    setTimeout(() => openMarkerForm(target.id), 150);
+                }
+            }
+        }
     } catch (error) {
         console.error('Failed to load markers:', error);
     }
@@ -1126,16 +1132,11 @@ function updateSelectionHandleSizes(screenHandleSize) {
     const sizeKey = `${screenHandleSize.toFixed(2)}:${markerScreenMin.toFixed(2)}:${editorScale.toFixed(5)}`;
     if (selectionBox.dataset.handleSizeKey === sizeKey) return;
 
-    const minimumHitSize = markerScreenMin < 28
-        ? Math.max(10, markerScreenMin * 0.55)
-        : Math.max(14, markerScreenMin * 0.78);
-    const hitScreenSize = Math.max(
-        screenHandleSize,
-        Math.min(38, screenHandleSize + 12, minimumHitSize)
-    );
+    const visualScreenSize = 11;
+    const hitScreenSize = 22;
     const baseHandleSize = hitScreenSize / editorScale;
-    const baseVisualSize = screenHandleSize / editorScale;
-    const baseBorderWidth = 3 / editorScale;
+    const baseVisualSize = visualScreenSize / editorScale;
+    const baseBorderWidth = 2 / editorScale;
     selectionBox.dataset.handleScreenSize = String(screenHandleSize);
     selectionBox.dataset.handleSizeKey = sizeKey;
     selectionBox.querySelectorAll('.resize-handle').forEach(handle => {
@@ -1146,27 +1147,27 @@ function updateSelectionHandleSizes(screenHandleSize) {
         handle.style.setProperty('--handle-visual-border', baseBorderWidth + 'px');
     });
 
-    const rotateScreenSize = Math.max(markerScreenMin < 28 ? 16 : 22, screenHandleSize);
+    const rotateScreenSize = 26;
+    const rotateStemScreen = 28;
     const rotateHandle = selectionBox.querySelector('.rotate-handle');
     if (rotateHandle) {
         rotateHandle.style.width = (rotateScreenSize / editorScale) + 'px';
         rotateHandle.style.height = (rotateScreenSize / editorScale) + 'px';
-        rotateHandle.style.fontSize = (12 / editorScale) + 'px';
-        rotateHandle.style.borderWidth = baseBorderWidth + 'px';
+        rotateHandle.style.bottom = `calc(100% + ${(rotateStemScreen) / editorScale}px)`;
     }
     const rotateLine = selectionBox.querySelector('.rotate-line');
     if (rotateLine) {
-        rotateLine.style.height = (24 / editorScale) + 'px';
-        rotateLine.style.width = (2 / editorScale) + 'px';
+        rotateLine.style.height = (rotateStemScreen / editorScale) + 'px';
+        rotateLine.style.width = (1.5 / editorScale) + 'px';
     }
     updateHandlePositions(baseHandleSize);
 }
 
 function getSelectionHandleScreenSize(markerScreenMin) {
-    if (markerScreenMin < 28) {
-        return Math.max(10, Math.min(18, markerScreenMin * 0.55));
+    if (markerScreenMin < 24) {
+        return 10;
     }
-    return Math.max(18, Math.min(26, markerScreenMin * 0.35));
+    return 12;
 }
 
 // Layout-free selection sync for map pan/zoom. Marker layout size does not
@@ -1186,8 +1187,13 @@ function fastSyncSelectionBoxFromMarker(marker) {
     const sizeMul = globalMarkerSizeMultiplier || 1.0;
     const isText = marker.type === 'text';
     const isShape = marker.type === 'shape';
+    const isFill = marker.type === 'fill';
     let baseW, baseH;
-    if (isText || isShape) {
+    if (isFill) {
+        const bbox = computePolygonBBox(sanitizeFillPoints(marker.points));
+        baseW = (bbox ? bbox.width : 100) * (marker.scale || 1.0);
+        baseH = (bbox ? bbox.height : 100) * (marker.scale || 1.0);
+    } else if (isText || isShape) {
         if (isText && !marker.width) {
             if (resizeContextMarkerEl) {
                 baseW = resizeContextMarkerEl.offsetWidth / sizeMul;
@@ -1223,8 +1229,8 @@ function updateEditorTransform() {
 
 // 标记按目标屏幕像素尺寸直接栅格化 (不走 transform: scale), 保证矢量清晰.
 //   editorScale >= 阈�?            -> �?marker 自身 scale, 目标像素 = BASE * markerScale * editorScale
-const EDITOR_MARKER_BASE = 32;
-const EDITOR_MARKER_FONT = 13;
+const EDITOR_MARKER_BASE = 24;
+const EDITOR_MARKER_FONT = 12;
 
 function applyFillMarkerSize(marker, markerEl, sizeMul) {
     const markerScale = marker.scale || 1.0;
@@ -1303,14 +1309,9 @@ function updateEditorMarkerScales() {
             if (labelPart) {
                 const fontPx = EDITOR_MARKER_FONT * (targetSize / EDITOR_MARKER_BASE);
                 labelPart.style.fontSize = fontPx + 'px';
-                const hasIcon = !!iconPart;
-                labelPart.style.paddingLeft = (hasIcon ? 4 : 8) + 'px';
-                labelPart.style.paddingRight = '10px';
-            }
-            const capsule = markerEl.querySelector('.marker-capsule');
-            if (capsule) {
-                capsule.style.padding = '4px';
-                capsule.style.borderRadius = '30px';
+                if (typeof window.applyIconLabelStyle === 'function') {
+                    window.applyIconLabelStyle(labelPart, marker, targetSize / EDITOR_MARKER_BASE, !iconPart);
+                }
             }
             markerEl.style.transformOrigin = 'center center';
             markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${editorScale})`;
@@ -1480,10 +1481,10 @@ function createTemporaryMarker() {
     tempMarker = document.createElement('div');
     tempMarker.className = 'marker temp-marker person';
     tempMarker.innerHTML = `
-    <div class="marker-icon">
-      <div class="marker-icon-inner">📍</div>
+    <div class="marker-pin-wrap">
+      <div class="marker-label-part" style="font-size: 12px;">拖动定位</div>
+      <div class="marker-glyph-part marker-icon-part">${getMarkerGlyph('person')}</div>
     </div>
-    <div class="marker-text">拖动定位</div>
   `;
 
     editorMarkersContainer.appendChild(tempMarker);
@@ -1597,6 +1598,17 @@ function handleMapClick(e) {
 //   Returns the innerHTML string for the .marker element based on the marker's
 //   current data. Used by renderEditorMarkers() (full) and renderSingleMarker()
 //   (incremental re-sync after edit).
+function getMarkerGlyph(category) {
+    const type = iconTypes[category] || iconTypes.other || DEFAULT_ICON_TYPES.other;
+    if (type && type.imageUrl) {
+        return `<img src="${escapeHtml(type.imageUrl)}" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;">`;
+    }
+    if (typeof window.buildMapGlyphSvg === 'function') {
+        return window.buildMapGlyphSvg(category, type);
+    }
+    return getMarkerIcon(category);
+}
+
 function buildMarkerInnerHTML(marker) {
     const markerType = marker.type || 'icon';
     if (markerType === 'text') {
@@ -1626,53 +1638,26 @@ function buildMarkerInnerHTML(marker) {
     if (markerType === 'fill') {
         return buildEditorFillSvg(marker);
     }
-    // icon marker
+    // icon marker - box-free geometric emblem + crisp floating label above glyph
     const showIcon = marker.showIcon !== false;
-    const showLabel = marker.showLabel !== false;
-    const type = iconTypes[marker.category] || iconTypes.other || DEFAULT_ICON_TYPES.other;
-    const bgColor = type.bgColor || '#f8f9fa';
-    const isTransparent = bgColor === 'transparent';
-    const shadowStyle = isTransparent ? '' : 'box-shadow: 0 4px 12px rgba(0,0,0,0.15); border: 1px solid rgba(0,0,0,0.05);';
-    const bgStyle = `background: ${bgColor};`;
-    const textColor = type.textColor || '#333';
+    const showLabel = marker.showLabel !== false && !!marker.label;
 
     if (!showIcon && !showLabel && !marker.label) {
-        return `<div class="marker-icon"><div class="marker-icon-inner">📍</div></div>`;
+        return `<div class="marker-glyph-part marker-icon-part">${getMarkerGlyph(marker.category)}</div>`;
+    }
+
+    if (!showIcon && showLabel) {
+        return `
+            <div class="marker-pin-wrap">
+                <div class="marker-label-part marker-label-standalone">${escapeHtml(marker.label)}</div>
+            </div>
+        `;
     }
 
     return `
-        <div class="marker-capsule" style="
-            display: flex;
-            align-items: center;
-            ${bgStyle}
-            border-radius: 30px;
-            padding: 4px;
-            ${shadowStyle}
-            cursor: pointer;
-            white-space: nowrap;
-        ">
-            ${showIcon ? `
-            <div class="marker-icon-part" style="
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                pointer-events: none;
-                user-select: none;
-                flex-shrink: 0;
-            ">
-                ${getMarkerIcon(marker.category)}
-            </div>` : ''}
-            ${showLabel && marker.label ? `
-                <div class="marker-label-part" style="
-                    padding-left: ${showIcon ? '4px' : '8px'};
-                    padding-right: 10px;
-                    font-weight: 600;
-                    color: ${textColor};
-                    text-shadow: none;
-                ">
-                    ${escapeHtml(marker.label)}
-                </div>
-            ` : ''}
+        <div class="marker-pin-wrap">
+            ${showLabel && marker.label ? `<div class="marker-label-part">${escapeHtml(marker.label)}</div>` : ''}
+            ${showIcon ? `<div class="marker-glyph-part marker-icon-part">${getMarkerGlyph(marker.category)}</div>` : ''}
         </div>
     `;
 }
@@ -1709,6 +1694,18 @@ function renderEditorMarkers() {
         // 添加点击事件，用于选中标记
         markerEl.addEventListener('mousedown', (e) => {
             // 如果点击的是标记本身（不是调整手柄），选中�?
+            const labelPart = e.target.closest('.marker-label-part');
+            if (
+                labelPart &&
+                markerEl.classList.contains('selected') &&
+                (marker.type || 'icon') === 'icon' &&
+                marker.showIcon !== false &&
+                !isMarkerLocked(marker)
+            ) {
+                e.stopPropagation();
+                startLabelDrag(marker, markerEl, labelPart, e);
+                return;
+            }
             if (!e.target.classList.contains('resize-handle')) {
                 e.stopPropagation();
                 selectMarker(marker.id, e);
@@ -2865,14 +2862,17 @@ function openMarkerForm(markerId = null, x = 0, y = 0, defaultType = 'icon') {
             updateArrowOnlyVisibility();
         } else if (markerType === 'fill') {
             setFillPointsField(marker.points);
-            document.getElementById('fillTextContent').value = marker.textContent || marker.label || '';
+            const unifiedLabel = marker.label || marker.textContent || '';
+            document.getElementById('fillTextContent').value = marker.textContent || unifiedLabel;
+            document.getElementById('fillLabel').value = unifiedLabel;
+            const fillShowEl = document.getElementById('fillShowText');
+            if (fillShowEl) fillShowEl.checked = marker.textContent !== '';
             document.getElementById('fillTextPosition').value = marker.textPosition || 'center';
             document.getElementById('fillFontSize').value = marker.fontSize || 16;
             setColorPickerValue('fillTextColor', 'fillTextColorAlpha', 'fillTextColorAlphaLabel', marker.textColor || '#222222ff');
             setColorPickerValue('fillMarkerFillColor', 'fillMarkerFillColorAlpha', 'fillMarkerFillColorAlphaLabel', marker.fillColor || '#4a90e280');
             setColorPickerValue('fillMarkerStrokeColor', 'fillMarkerStrokeColorAlpha', 'fillMarkerStrokeColorAlphaLabel', marker.strokeColor || '#222222ff');
             document.getElementById('fillMarkerStrokeWidth').value = (marker.strokeWidth != null) ? marker.strokeWidth : 2;
-            document.getElementById('fillLabel').value = marker.label || '';
             document.getElementById('fillDescription').value = marker.description || '';
             document.getElementById('textDetails').innerHTML = marker.details || '';
         } else {
@@ -2882,6 +2882,11 @@ function openMarkerForm(markerId = null, x = 0, y = 0, defaultType = 'icon') {
             document.getElementById('showIcon').checked = marker.showIcon !== false;
             document.getElementById('iconLabel').value = marker.label || '';
             document.getElementById('showIconLabel').checked = marker.showLabel !== false;
+            syncModalIconLabelUI(
+                marker.labelPosition || 'top',
+                Number(marker.labelOffsetX) || 0,
+                Number(marker.labelOffsetY) || 0
+            );
             document.getElementById('markerDescription').value = marker.description || '';
             document.getElementById('markerDepartment').value = marker.department || '';
             document.getElementById('markerPhone').value = marker.phone || '';
@@ -2894,6 +2899,17 @@ function openMarkerForm(markerId = null, x = 0, y = 0, defaultType = 'icon') {
         document.getElementById('showDetails').checked = marker.showDetails === true;
         document.getElementById('markerRotation').value = Math.round(marker.rotation || 0);
         document.getElementById('markerZIndex').value = parseInt(marker.zIndex, 10) || 0;
+        const scaleVal = (marker.scale || 1.0);
+        const scaleInputEl = document.getElementById('markerScaleInput');
+        if (scaleInputEl) scaleInputEl.value = Number(scaleVal.toFixed(2));
+        const anchorEl = document.getElementById('markerScaleAnchor');
+        if (anchorEl) anchorEl.value = marker.scaleAnchor || 'top-left';
+        const statusEl = document.getElementById('markerStatus');
+        if (statusEl) statusEl.value = marker.status || '';
+        const codeEl = document.getElementById('markerDeviceCode');
+        if (codeEl) codeEl.value = marker.deviceCode || '';
+        const urlEl = document.getElementById('markerControlUrl');
+        if (urlEl) urlEl.value = marker.controlUrl || '';
 
         // 触发类型切换以显示正确的表单部分
         handleMarkerTypeChange({ target: { value: markerType } });
@@ -2908,6 +2924,10 @@ function openMarkerForm(markerId = null, x = 0, y = 0, defaultType = 'icon') {
         document.getElementById('markerX').value = x;
         document.getElementById('markerY').value = y;
         document.getElementById('markerScale').value = 1.0;
+        const scaleInputEl = document.getElementById('markerScaleInput');
+        if (scaleInputEl) scaleInputEl.value = '1.0';
+        const anchorEl = document.getElementById('markerScaleAnchor');
+        if (anchorEl) anchorEl.value = 'top-left';
         document.getElementById('markerRotation').value = 0;
         document.getElementById('markerZIndex').value = 0;
 
@@ -2922,15 +2942,24 @@ function openMarkerForm(markerId = null, x = 0, y = 0, defaultType = 'icon') {
         document.getElementById('borderWidth').value = 1;
         document.getElementById('showIcon').checked = true;
         document.getElementById('showIconLabel').checked = true;
-        document.getElementById('showDetails').checked = false;
+        syncModalIconLabelUI('top', 0, 0);
+        document.getElementById('showDetails').checked = (defaultType === 'icon' || defaultType === 'fill');
+        const statusEl = document.getElementById('markerStatus');
+        if (statusEl) statusEl.value = '';
+        const codeEl = document.getElementById('markerDeviceCode');
+        if (codeEl) codeEl.value = '';
+        const urlEl = document.getElementById('markerControlUrl');
+        if (urlEl) urlEl.value = '';
         setFillPointsField([]);
         document.getElementById('fillTextContent').value = '';
+        const fillShowEl = document.getElementById('fillShowText');
+        if (fillShowEl) fillShowEl.checked = true;
         document.getElementById('fillTextPosition').value = 'center';
         document.getElementById('fillFontSize').value = 16;
-        setColorPickerValue('fillTextColor', 'fillTextColorAlpha', 'fillTextColorAlphaLabel', '#222222ff');
-        setColorPickerValue('fillMarkerFillColor', 'fillMarkerFillColorAlpha', 'fillMarkerFillColorAlphaLabel', '#4a90e280');
-        setColorPickerValue('fillMarkerStrokeColor', 'fillMarkerStrokeColorAlpha', 'fillMarkerStrokeColorAlphaLabel', '#222222ff');
-        document.getElementById('fillMarkerStrokeWidth').value = 2;
+        setColorPickerValue('fillTextColor', 'fillTextColorAlpha', 'fillTextColorAlphaLabel', '#e0b25bff');
+        setColorPickerValue('fillMarkerFillColor', 'fillMarkerFillColorAlpha', 'fillMarkerFillColorAlphaLabel', '#4a90e233');
+        setColorPickerValue('fillMarkerStrokeColor', 'fillMarkerStrokeColorAlpha', 'fillMarkerStrokeColorAlphaLabel', '#4a90e2cc');
+        document.getElementById('fillMarkerStrokeWidth').value = 2.5;
         document.getElementById('fillLabel').value = '';
         document.getElementById('fillDescription').value = '';
 
@@ -2984,6 +3013,9 @@ async function upsertMarkerLocal(newMarker) {
         if (typeof createSelectionBox === 'function') {
             createSelectionBox(newMarker, markerEl);
         }
+        if (String(selectedMarkerId) === String(newMarker.id)) {
+            syncIconLabelQuickBar(newMarker);
+        }
     }
 }
 
@@ -3024,14 +3056,48 @@ async function saveMarker(e) {
     const markerType = document.querySelector('input[name="markerType"]:checked').value;
 
     // 基础数据
+    const statusEl = document.getElementById('markerStatus');
+    const codeEl = document.getElementById('markerDeviceCode');
+    const urlEl = document.getElementById('markerControlUrl');
+    const scaleInputEl = document.getElementById('markerScaleInput');
+    const anchorEl = document.getElementById('markerScaleAnchor');
+    const nextScale = scaleInputEl ? Math.max(0.1, parseFloat(scaleInputEl.value) || 1.0) : (parseFloat(document.getElementById('markerScale').value) || 1.0);
+    const scaleAnchor = anchorEl ? anchorEl.value : 'top-left';
+    const originalForScale = markerId ? markers.find(m => m.id === markerId) : null;
+    let adjustedX = parseFloat(document.getElementById('markerX').value);
+    let adjustedY = parseFloat(document.getElementById('markerY').value);
+
+    // If numeric scale changed via modal, keep selected scaleAnchor (default top-left) pinned
+    if (originalForScale && Math.abs(nextScale - (originalForScale.scale || 1.0)) > 0.001 && scaleAnchor !== 'center') {
+        const oldScale = originalForScale.scale || 1.0;
+        const el = markerElementsById.get(String(originalForScale.id));
+        const curW = el ? el.offsetWidth : EDITOR_MARKER_BASE * oldScale;
+        const curH = el ? el.offsetHeight : EDITOR_MARKER_BASE * oldScale;
+        const scaleRatio = nextScale / oldScale;
+        const dw = curW * (scaleRatio - 1);
+        const dh = curH * (scaleRatio - 1);
+        const rot = ((parseFloat(document.getElementById('markerRotation').value) || 0) * Math.PI) / 180;
+        let lx = 0, ly = 0;
+        if (scaleAnchor.includes('left')) lx = dw / 2;
+        else if (scaleAnchor.includes('right')) lx = -dw / 2;
+        if (scaleAnchor.includes('top')) ly = dh / 2;
+        else if (scaleAnchor.includes('bottom')) ly = -dh / 2;
+        adjustedX += lx * Math.cos(rot) - ly * Math.sin(rot);
+        adjustedY += lx * Math.sin(rot) + ly * Math.cos(rot);
+    }
+
     const baseData = {
         type: markerType,
-        x: parseFloat(document.getElementById('markerX').value),
-        y: parseFloat(document.getElementById('markerY').value),
-        scale: parseFloat(document.getElementById('markerScale').value) || 1.0,
+        x: adjustedX,
+        y: adjustedY,
+        scale: nextScale,
+        scaleAnchor: scaleAnchor,
         rotation: parseFloat(document.getElementById('markerRotation').value) || 0,
         zIndex: parseInt(document.getElementById('markerZIndex').value, 10) || 0,
-        showDetails: document.getElementById('showDetails').checked
+        showDetails: document.getElementById('showDetails').checked,
+        status: statusEl ? statusEl.value : '',
+        deviceCode: codeEl ? codeEl.value.trim() : '',
+        controlUrl: urlEl ? urlEl.value.trim() : ''
     };
 
     let markerData;
@@ -3078,11 +3144,14 @@ async function saveMarker(e) {
             alert('请先绘制并闭合多边形，至少需要 3 个顶点。');
             return;
         }
+        const fillLabelVal = document.getElementById('fillLabel').value.trim();
+        const fillShowEl = document.getElementById('fillShowText');
+        const showOnMap = fillShowEl ? fillShowEl.checked : true;
         markerData = {
             ...baseData,
             category: 'area',
-            label: document.getElementById('fillLabel').value,
-            textContent: document.getElementById('fillTextContent').value,
+            label: fillLabelVal,
+            textContent: showOnMap ? fillLabelVal : '',
             textPosition: document.getElementById('fillTextPosition').value,
             fontSize: parseInt(document.getElementById('fillFontSize').value, 10) || 16,
             textColor: getColorPickerValue('fillTextColor', 'fillTextColorAlpha'),
@@ -3096,12 +3165,18 @@ async function saveMarker(e) {
         };
     } else {
         // 图标标记数据
+        const lblPosEl = document.getElementById('iconLabelPosition');
+        const lblOxEl = document.getElementById('iconLabelOffsetX');
+        const lblOyEl = document.getElementById('iconLabelOffsetY');
         markerData = {
             ...baseData,
             category: document.getElementById('iconCategory').value,
             showIcon: document.getElementById('showIcon').checked,
             label: document.getElementById('iconLabel').value,
             showLabel: document.getElementById('showIconLabel').checked,
+            labelPosition: lblPosEl ? (lblPosEl.value || 'top') : 'top',
+            labelOffsetX: lblOxEl ? (Number(lblOxEl.value) || 0) : 0,
+            labelOffsetY: lblOyEl ? (Number(lblOyEl.value) || 0) : 0,
             description: document.getElementById('markerDescription').value,
             department: document.getElementById('markerDepartment').value,
             phone: document.getElementById('markerPhone').value,
@@ -3265,14 +3340,17 @@ window.pasteMarkerData = function () {
         updateArrowOnlyVisibility();
     } else if (markerType === 'fill') {
         setFillPointsField(copiedMarkerData.points);
-        document.getElementById('fillTextContent').value = copiedMarkerData.textContent || copiedMarkerData.label || '';
+        const copiedUnifiedLabel = copiedMarkerData.label || copiedMarkerData.textContent || '';
+        document.getElementById('fillTextContent').value = copiedMarkerData.textContent || copiedUnifiedLabel;
+        document.getElementById('fillLabel').value = copiedUnifiedLabel;
+        const fillShowEl = document.getElementById('fillShowText');
+        if (fillShowEl) fillShowEl.checked = copiedMarkerData.textContent !== '';
         document.getElementById('fillTextPosition').value = copiedMarkerData.textPosition || 'center';
         document.getElementById('fillFontSize').value = copiedMarkerData.fontSize || 16;
         setColorPickerValue('fillTextColor', 'fillTextColorAlpha', 'fillTextColorAlphaLabel', copiedMarkerData.textColor || '#222222ff');
         setColorPickerValue('fillMarkerFillColor', 'fillMarkerFillColorAlpha', 'fillMarkerFillColorAlphaLabel', copiedMarkerData.fillColor || '#4a90e280');
         setColorPickerValue('fillMarkerStrokeColor', 'fillMarkerStrokeColorAlpha', 'fillMarkerStrokeColorAlphaLabel', copiedMarkerData.strokeColor || '#222222ff');
         document.getElementById('fillMarkerStrokeWidth').value = (copiedMarkerData.strokeWidth != null) ? copiedMarkerData.strokeWidth : 2;
-        document.getElementById('fillLabel').value = copiedMarkerData.label || '';
         document.getElementById('fillDescription').value = copiedMarkerData.description || '';
         document.getElementById('textDetails').innerHTML = copiedMarkerData.details || '';
     } else {
@@ -3284,6 +3362,11 @@ window.pasteMarkerData = function () {
         if (copiedMarkerData.label) document.getElementById('iconLabel').value = copiedMarkerData.label;
         if (copiedMarkerData.showIcon !== undefined) document.getElementById('showIcon').checked = copiedMarkerData.showIcon;
         if (copiedMarkerData.showLabel !== undefined) document.getElementById('showIconLabel').checked = copiedMarkerData.showLabel;
+        syncModalIconLabelUI(
+            copiedMarkerData.labelPosition || 'top',
+            Number(copiedMarkerData.labelOffsetX) || 0,
+            Number(copiedMarkerData.labelOffsetY) || 0
+        );
         if (copiedMarkerData.description) document.getElementById('markerDescription').value = copiedMarkerData.description;
         if (copiedMarkerData.department) document.getElementById('markerDepartment').value = copiedMarkerData.department;
         if (copiedMarkerData.phone) document.getElementById('markerPhone').value = copiedMarkerData.phone;
@@ -3295,6 +3378,12 @@ window.pasteMarkerData = function () {
     // Paste common fields
     if (copiedMarkerData.showDetails !== undefined) document.getElementById('showDetails').checked = copiedMarkerData.showDetails;
     if (copiedMarkerData.scale) document.getElementById('markerScale').value = copiedMarkerData.scale;
+    const pasteStatusEl = document.getElementById('markerStatus');
+    if (pasteStatusEl) pasteStatusEl.value = copiedMarkerData.status || '';
+    const pasteCodeEl = document.getElementById('markerDeviceCode');
+    if (pasteCodeEl) pasteCodeEl.value = copiedMarkerData.deviceCode || '';
+    const pasteUrlEl = document.getElementById('markerControlUrl');
+    if (pasteUrlEl) pasteUrlEl.value = copiedMarkerData.controlUrl || '';
     // 旋转角度: 不管 0 还是其他值都�? 否则新标记的旋转属性丢�?
     document.getElementById('markerRotation').value = Math.round(copiedMarkerData.rotation || 0);
     // 层级: 同上, 0 也得�?
@@ -3454,6 +3543,7 @@ function showContextMenu(e) {
     );
 
     const copyMenuItem = document.getElementById('copyMarkerMenuItem');
+    const editFillVerticesMenuItem = document.getElementById('editFillVerticesMenuItem');
     const editMenuItem = document.getElementById('editMarkerMenuItem');
     const deleteMenuItem = document.getElementById('deleteMarkerMenuItem');
     const editDivider = document.getElementById('editMarkerDivider');
@@ -3479,6 +3569,25 @@ function showContextMenu(e) {
 
         // 显示层级菜单, 并根据当前标记是否已在顶层/底层禁用对应按钮
         const targetMarker = markers.find(m => String(m.id) === String(contextMenuTargetMarkerId));
+        if (editFillVerticesMenuItem) {
+            editFillVerticesMenuItem.style.display = (targetMarker && targetMarker.type === 'fill' && !isMarkerLocked(targetMarker)) ? 'flex' : 'none';
+        }
+        const ctxLabelRow = document.getElementById('contextLabelPosRow');
+        if (ctxLabelRow) {
+            const showCtxLabelRow = targetMarker &&
+                (targetMarker.type || 'icon') === 'icon' &&
+                targetMarker.showIcon !== false &&
+                targetMarker.showLabel !== false &&
+                !!targetMarker.label &&
+                !isMarkerLocked(targetMarker);
+            ctxLabelRow.style.display = showCtxLabelRow ? 'flex' : 'none';
+            if (showCtxLabelRow) {
+                const curPos = targetMarker.labelPosition || 'top';
+                ctxLabelRow.querySelectorAll('.cml-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.labelPos === curPos);
+                });
+            }
+        }
         if (targetMarker) {
             const myZ = parseInt(targetMarker.zIndex, 10) || 0;
             let maxZ = myZ, minZ = myZ;
@@ -3537,6 +3646,7 @@ function showContextMenu(e) {
         // 点击在空白处，隐藏复制、编辑和删除选项
         contextMenuTargetMarkerId = null;
         copyMenuItem.style.display = 'none';
+        if (editFillVerticesMenuItem) editFillVerticesMenuItem.style.display = 'none';
         editMenuItem.style.display = 'none';
         if (deleteMenuItem) deleteMenuItem.style.display = 'none';
         editDivider.style.display = 'none';
@@ -3546,6 +3656,8 @@ function showContextMenu(e) {
         sendToBackMenuItem.style.display = 'none';
         zOrderDivider.style.display = 'none';
         if (toggleLockMenuItem) toggleLockMenuItem.style.display = 'none';
+        const ctxLabelRow = document.getElementById('contextLabelPosRow');
+        if (ctxLabelRow) ctxLabelRow.style.display = 'none';
 
         // 如果有复制的数据，显示粘贴选项
         if (hasCopiedData) {
@@ -3688,6 +3800,11 @@ function handleContextMenuClick(e) {
         case 'add-fill':
             startNewFillMarkerDrawing(contextMenuX, contextMenuY);
             break;
+        case 'edit-fill-vertices':
+            if (contextMenuTargetMarkerId) {
+                editFillPolygonFromMap(contextMenuTargetMarkerId);
+            }
+            break;
         case 'edit-marker':
             if (contextMenuTargetMarkerId) {
                 openMarkerForm(contextMenuTargetMarkerId);
@@ -3716,55 +3833,80 @@ function handleContextMenuClick(e) {
     }
 }
 
+// Directly edit fill polygon vertices on canvas from context menu
+async function editFillPolygonFromMap(markerId) {
+    const marker = markers.find(m => String(m.id) === String(markerId));
+    if (!marker || marker.type !== 'fill') return;
+    const x = parseFloat(marker.x) || 0;
+    const y = parseFloat(marker.y) || 0;
+    const markerScale = Math.max(0.01, parseFloat(marker.scale) || 1);
+    const rotation = parseFloat(marker.rotation) || 0;
+    const worldPoints = fillLocalPointsToWorld(marker.points || [], x, y, markerScale, rotation);
+
+    enterFillMarkerDrawMode({
+        points: worldPoints,
+        closed: worldPoints.length >= 3,
+        autoFinishOnClose: false,
+        onComplete: async editedWorldPoints => {
+            const normalized = normalizeFillWorldPoints(editedWorldPoints, x, y, markerScale, rotation);
+            if (!normalized) return;
+            pushHistory('调整多边形顶点');
+            const updatedPayload = {
+                ...marker,
+                x: Number(normalized.x.toFixed(3)),
+                y: Number(normalized.y.toFixed(3)),
+                points: normalized.points,
+                pointsSpace: 'local'
+            };
+            try {
+                const resp = await fetch('/api/markers/' + marker.id, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(updatedPayload)
+                });
+                if (resp.ok) {
+                    const saved = await resp.json();
+                    await upsertMarkerLocal(saved);
+                    showToast('多边形区域顶点已更新', 'success');
+                }
+            } catch (err) {
+                showToast('保存失败: ' + err.message, 'error');
+            }
+        }
+    });
+}
+
 // Handle marker type change
 function handleMarkerTypeChange(e) {
     const markerType = e.target.value;
     const textSettings = document.getElementById('textMarkerSettings');
+    const textIdentity = document.getElementById('textIdentityRow');
     const iconSettings = document.getElementById('iconMarkerSettings');
     const shapeSettings = document.getElementById('shapeMarkerSettings');
+    const shapeIdentity = document.getElementById('shapeIdentityRow');
     const fillSettings = document.getElementById('fillMarkerSettings');
+    const fillIdentity = document.getElementById('fillIdentityRow');
     const iconExtraInfo = document.getElementById('iconExtraInfo');
 
-    if (markerType === 'text') {
-        textSettings.style.display = 'block';
-        iconSettings.style.display = 'none';
-        shapeSettings.style.display = 'none';
-        if (fillSettings) fillSettings.style.display = 'none';
-        iconExtraInfo.style.display = 'none';
-        // 文字标记的必填字�?
-        document.getElementById('textContent').required = true;
-        document.getElementById('iconCategory').required = false;
-        document.getElementById('iconLabel').required = false;
-    } else if (markerType === 'shape') {
-        textSettings.style.display = 'none';
-        iconSettings.style.display = 'none';
-        shapeSettings.style.display = 'block';
-        if (fillSettings) fillSettings.style.display = 'none';
-        document.getElementById('textContent').required = false;
-        document.getElementById('iconCategory').required = false;
-        document.getElementById('iconLabel').required = false;
-        updateArrowOnlyVisibility();
-    } else if (markerType === 'fill') {
-        textSettings.style.display = 'none';
-        iconSettings.style.display = 'none';
-        shapeSettings.style.display = 'none';
-        if (fillSettings) fillSettings.style.display = 'block';
-        iconExtraInfo.style.display = 'none';
-        document.getElementById('textContent').required = false;
-        document.getElementById('iconCategory').required = false;
-        document.getElementById('iconLabel').required = false;
+    const isText = markerType === 'text';
+    const isShape = markerType === 'shape';
+    const isFill = markerType === 'fill';
+    const isIcon = !isText && !isShape && !isFill;
 
-    } else {
-        textSettings.style.display = 'none';
-        iconSettings.style.display = 'block';
-        shapeSettings.style.display = 'none';
-        if (fillSettings) fillSettings.style.display = 'none';
-        iconExtraInfo.style.display = 'block';
-        // 图标标记的必填字�?
-        document.getElementById('textContent').required = false;
-        document.getElementById('iconCategory').required = true;
-        document.getElementById('iconLabel').required = true;
-    }
+    if (textSettings) textSettings.style.display = isText ? 'block' : 'none';
+    if (textIdentity) textIdentity.style.display = isText ? 'block' : 'none';
+    if (iconSettings) iconSettings.style.display = isIcon ? 'block' : 'none';
+    if (iconExtraInfo) iconExtraInfo.style.display = isIcon ? 'block' : 'none';
+    if (shapeSettings) shapeSettings.style.display = isShape ? 'block' : 'none';
+    if (shapeIdentity) shapeIdentity.style.display = isShape ? 'block' : 'none';
+    if (fillSettings) fillSettings.style.display = isFill ? 'block' : 'none';
+    if (fillIdentity) fillIdentity.style.display = isFill ? 'block' : 'none';
+
+    document.getElementById('textContent').required = isText;
+    document.getElementById('iconCategory').required = isIcon;
+    document.getElementById('iconLabel').required = isIcon;
+
+    if (isShape) updateArrowOnlyVisibility();
 }
 
 // 箭头专属设置: 只在 shapeType=arrow 时显示
@@ -3823,6 +3965,7 @@ function selectMarker(markerId, event) {
 
     // 创建或更新选择�?
     createSelectionBox(marker, markerEl);
+    syncIconLabelQuickBar(marker);
     armMarkerDrag(marker, event);
 
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
@@ -3859,6 +4002,7 @@ function deselectMarker() {
         selectionBox.remove();
         selectionBox = null;
     }
+    syncIconLabelQuickBar(null);
 }
 
 // Create selection box with resize handles
@@ -3918,7 +4062,7 @@ function createSelectionBox(marker, markerEl) {
     selectionBox.dataset.markerScreenMin = String(markerScreenMin);
     const baseHandleSize = screenHandleSize / editorScale;
 
-    const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const handles = ['nw', 'ne', 'sw', 'se'];
     handles.forEach(position => {
         const handle = document.createElement('div');
         handle.className = `resize-handle ${position}`;
@@ -3938,20 +4082,17 @@ function createSelectionBox(marker, markerEl) {
         selectionBox.appendChild(handle);
     });
 
-    // 旋转手柄: 绿色圆形, 位于选择框正上方
+    // 旋转手柄: 简洁矢量旋转按钮, 位于选择框正上方外侧
     const rotateLine = document.createElement('div');
     rotateLine.className = 'rotate-line';
-    rotateLine.style.height = Math.max(20, baseHandleSize * 0.8) + 'px';
     selectionBox.appendChild(rotateLine);
 
-    const rotateHandle = document.createElement('div');
+    const rotateHandle = document.createElement('button');
+    rotateHandle.type = 'button';
     rotateHandle.className = 'rotate-handle';
     rotateHandle.dataset.role = 'rotate';
     rotateHandle.style.pointerEvents = 'auto';
-    rotateHandle.style.width = Math.max(20, baseHandleSize) + 'px';
-    rotateHandle.style.height = Math.max(20, baseHandleSize) + 'px';
-    rotateHandle.style.fontSize = Math.max(12, baseHandleSize * 0.6) + 'px';
-    rotateHandle.textContent = '🔄';
+    rotateHandle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
     rotateHandle.title = '拖动旋转标记';
     rotateHandle.addEventListener('mousedown', (e) => {
         e.stopPropagation();
@@ -4016,17 +4157,13 @@ function updateHandlePositions(handleSize) {
         }
     });
 
-    // 旋转手柄位置: 在选择框正上方, 距离 = 连线高度 + 手柄半径
+    // 旋转手柄位置: 严格置于选择框上方外侧 (bottom: calc(100% + stem))
     const rotateHandle = selectionBox.querySelector('.rotate-handle');
-    const rotateLine = selectionBox.querySelector('.rotate-line');
     if (rotateHandle) {
-        const lineHeight = rotateLine ? parseFloat(rotateLine.style.height) || 20 : 20;
-        const handleOffset = -(lineHeight + handleSize / 2);
         rotateHandle.style.position = 'absolute';
-        rotateHandle.style.top = handleOffset + 'px';
+        rotateHandle.style.top = 'auto';
         rotateHandle.style.left = '50%';
         rotateHandle.style.right = 'auto';
-        rotateHandle.style.bottom = 'auto';
         rotateHandle.style.transform = 'translateX(-50%)';
     }
 }
@@ -4110,13 +4247,20 @@ function startResize(handlePosition, event) {
     const startMouseY = (event.clientY - rect.top - editorTranslateY) / editorScale;
 
     // Get initial marker size in map coordinates
+    const sizeMul = globalMarkerSizeMultiplier || 1.0;
     const isText = marker.type === 'text';
     const isShape = marker.type === 'shape';
+    const isFill = marker.type === 'fill';
     let startWidth, startHeight;
-    if (isText || isShape) {
-        // 文字 / 形状标记: 自由 width/height, 跟地图独立缩放
-        startWidth = marker.width || (48 * (marker.scale || 1.0));
-        startHeight = marker.height || (32 * (marker.scale || 1.0));
+    let startPoints = null;
+    if (isFill) {
+        startPoints = sanitizeFillPoints(marker.points);
+        const bbox = computePolygonBBox(startPoints);
+        startWidth = (bbox ? bbox.width : 100) * (marker.scale || 1.0);
+        startHeight = (bbox ? bbox.height : 100) * (marker.scale || 1.0);
+    } else if (isText || isShape) {
+        startWidth = marker.width || (markerEl.offsetWidth / sizeMul) || (48 * (marker.scale || 1.0));
+        startHeight = marker.height || (markerEl.offsetHeight / sizeMul) || (32 * (marker.scale || 1.0));
     } else {
         startWidth = markerEl.offsetWidth;
         startHeight = markerEl.offsetHeight;
@@ -4148,7 +4292,9 @@ function startResize(handlePosition, event) {
         startLayoutWidth: markerEl.offsetWidth,
         startLayoutHeight: markerEl.offsetHeight,
         isText,
-        isShape
+        isShape,
+        isFill,
+        startPoints
     };
 }
 
@@ -4201,9 +4347,9 @@ function applyMarkerTransform(marker, markerEl) {
         if (labelPart) {
             const fontPx = EDITOR_MARKER_FONT * (targetSize / EDITOR_MARKER_BASE);
             labelPart.style.fontSize = fontPx + 'px';
-            const hasIcon = !!iconPart;
-            labelPart.style.paddingLeft = (hasIcon ? 4 : 8) + 'px';
-            labelPart.style.paddingRight = '10px';
+            if (typeof window.applyIconLabelStyle === 'function') {
+                window.applyIconLabelStyle(labelPart, marker, targetSize / EDITOR_MARKER_BASE, !iconPart);
+            }
         }
         markerEl.style.transformOrigin = 'center center';
         markerEl.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${editorScale})`;
@@ -4211,6 +4357,43 @@ function applyMarkerTransform(marker, markerEl) {
 }
 
 function handleEditorMouseMove(e) {
+    if (isDraggingLabel && labelDragMarker && labelDragMarkerEl && labelDragEl) {
+        const dx = e.clientX - labelDragStartClientX;
+        const dy = e.clientY - labelDragStartClientY;
+        if (!labelDragHistoryPushed && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+            pushHistory('调整文字相对位置');
+            labelDragHistoryPushed = true;
+            labelDragMarkerEl.classList.add('label-dragging', 'no-transition');
+        }
+        if (labelDragHistoryPushed) {
+            const cos = Math.cos(labelDragRotationRad);
+            const sin = Math.sin(labelDragRotationRad);
+            const denom = Math.max(0.05, editorScale * labelDragUnitRatio);
+            const localDx = (dx * cos + dy * sin) / denom;
+            const localDy = (-dx * sin + dy * cos) / denom;
+            let nextOx = labelDragStartOx + localDx;
+            let nextOy = labelDragStartOy + localDy;
+            if (!e.altKey) {
+                if (Math.abs(nextOx) <= 2.5) nextOx = 0;
+                if (Math.abs(nextOy) <= 2.5) nextOy = 0;
+            }
+            nextOx = Math.round(nextOx);
+            nextOy = Math.round(nextOy);
+            labelDragMarker.labelPosition = 'custom';
+            labelDragMarker.labelOffsetX = nextOx;
+            labelDragMarker.labelOffsetY = nextOy;
+            if (typeof window.applyIconLabelStyle === 'function') {
+                window.applyIconLabelStyle(labelDragEl, labelDragMarker, labelDragUnitRatio, false);
+            }
+            syncIconLabelQuickBar(labelDragMarker);
+            const idField = document.getElementById('markerId');
+            if (idField && String(idField.value) === String(labelDragMarker.id)) {
+                syncModalIconLabelUI('custom', nextOx, nextOy);
+            }
+        }
+        return;
+    }
+
     // [优化] 优先处理 pendingDrag: mousedown 后未超过阈值, 这里检测是否需要正式进入 drag
     if (pendingDrag && !isDraggingMarker && !isResizing && !isRotating && selectedMarkerId) {
         const dx = e.clientX - dragStartX;
@@ -4299,7 +4482,7 @@ function handleEditorMouseMove(e) {
         const {
             startX, startY, startWidth, startHeight,
             startLocalX, startLocalY,
-            theta, markerScale, isText, isShape
+            theta, markerScale, isText, isShape, isFill, startPoints
         } = resizeStartBounds;
 
         const dx = mouseX - startX;
@@ -4315,21 +4498,42 @@ function handleEditorMouseMove(e) {
         let newLocalCenterY = 0;
 
         if (resizeHandle.includes('e')) {
-            newWidth = startWidth + diffLocalX;
-            newWidth = Math.max(10, newWidth);
+            newWidth = Math.max(10, startWidth + diffLocalX);
+        } else if (resizeHandle.includes('w')) {
+            newWidth = Math.max(10, startWidth - diffLocalX);
+        }
+        if (resizeHandle.includes('s')) {
+            newHeight = Math.max(10, startHeight + diffLocalY);
+        } else if (resizeHandle.includes('n')) {
+            newHeight = Math.max(10, startHeight - diffLocalY);
+        }
+
+        // Shift key locks aspect ratio (proportional scaling); default drag is free
+        if ((isText || isShape || isFill) && e.shiftKey) {
+            const hasX = resizeHandle.includes('e') || resizeHandle.includes('w');
+            const hasY = resizeHandle.includes('n') || resizeHandle.includes('s');
+            let ratio = 1.0;
+            if (hasX && hasY) {
+                ratio = Math.max(newWidth / startWidth, newHeight / startHeight);
+            } else if (hasX) {
+                ratio = newWidth / startWidth;
+            } else if (hasY) {
+                ratio = newHeight / startHeight;
+            }
+            const minRatio = Math.max(10 / startWidth, 10 / startHeight);
+            ratio = Math.max(minRatio, ratio);
+            newWidth = startWidth * ratio;
+            newHeight = startHeight * ratio;
+        }
+
+        if (resizeHandle.includes('e')) {
             newLocalCenterX = -startWidth / 2 + newWidth / 2;
         } else if (resizeHandle.includes('w')) {
-            newWidth = startWidth - diffLocalX;
-            newWidth = Math.max(10, newWidth);
             newLocalCenterX = startWidth / 2 - newWidth / 2;
         }
         if (resizeHandle.includes('s')) {
-            newHeight = startHeight + diffLocalY;
-            newHeight = Math.max(10, newHeight);
             newLocalCenterY = -startHeight / 2 + newHeight / 2;
         } else if (resizeHandle.includes('n')) {
-            newHeight = startHeight - diffLocalY;
-            newHeight = Math.max(10, newHeight);
             newLocalCenterY = startHeight / 2 - newHeight / 2;
         }
 
@@ -4345,14 +4549,40 @@ function handleEditorMouseMove(e) {
                 xField.value = Math.round(marker.x);
                 yField.value = Math.round(marker.y);
             }
+        } else if (isFill && Array.isArray(startPoints) && startPoints.length >= 3) {
+            const scaleX = newWidth / startWidth;
+            const scaleY = newHeight / startHeight;
+            marker.points = startPoints.map(p => ({
+                x: Number((p.x * scaleX).toFixed(3)),
+                y: Number((p.y * scaleY).toFixed(3))
+            }));
+            marker.x = startX + newLocalCenterX * Math.cos(theta) - newLocalCenterY * Math.sin(theta);
+            marker.y = startY + newLocalCenterX * Math.sin(theta) + newLocalCenterY * Math.cos(theta);
+            const markerEl = markerElementsById.get(selectedMarkerId);
+            if (markerEl) {
+                markerEl.__fillBbox = null;
+                markerEl.__fillPointsRef = null;
+                markerEl.innerHTML = buildMarkerInnerHTML(marker);
+            }
+            const xField = document.getElementById('markerX');
+            const yField = document.getElementById('markerY');
+            const idField = document.getElementById('markerId');
+            if (xField && yField && idField && idField.value === selectedMarkerId) {
+                xField.value = Math.round(marker.x);
+                yField.value = Math.round(marker.y);
+            }
         } else {
-            let ratio = 1.0;
+            // Opposite-corner anchored resize for icon and fill markers (dragging bottom-right pins top-left)
             let targetWidth = startWidth;
             let targetHeight = startHeight;
-            if (resizeHandle.includes('e')) targetWidth = startWidth + 2 * diffLocalX;
-            else if (resizeHandle.includes('w')) targetWidth = startWidth - 2 * diffLocalX;
-            if (resizeHandle.includes('n')) targetHeight = startHeight - 2 * diffLocalY;
-            else if (resizeHandle.includes('s')) targetHeight = startHeight + 2 * diffLocalY;
+            if (resizeHandle.includes('e')) targetWidth = startWidth + diffLocalX;
+            else if (resizeHandle.includes('w')) targetWidth = startWidth - diffLocalX;
+            if (resizeHandle.includes('s')) targetHeight = startHeight + diffLocalY;
+            else if (resizeHandle.includes('n')) targetHeight = startHeight - diffLocalY;
+            targetWidth = Math.max(10, targetWidth);
+            targetHeight = Math.max(10, targetHeight);
+
+            let ratio = 1.0;
             if (resizeHandle.includes('e') || resizeHandle.includes('w')) {
                 if (resizeHandle.includes('n') || resizeHandle.includes('s')) {
                     ratio = Math.max(targetWidth / startWidth, targetHeight / startHeight);
@@ -4362,11 +4592,31 @@ function handleEditorMouseMove(e) {
             } else {
                 ratio = targetHeight / startHeight;
             }
-            marker.scale = Math.max(0.1, markerScale * ratio);
+            const nextScale = Math.max(0.1, markerScale * ratio);
+            const appliedRatio = nextScale / markerScale;
+            const scaledW = startWidth * appliedRatio;
+            const scaledH = startHeight * appliedRatio;
+            let anchorShiftX = 0;
+            let anchorShiftY = 0;
+            if (resizeHandle.includes('e')) anchorShiftX = -startWidth / 2 + scaledW / 2;
+            else if (resizeHandle.includes('w')) anchorShiftX = startWidth / 2 - scaledW / 2;
+            if (resizeHandle.includes('s')) anchorShiftY = -startHeight / 2 + scaledH / 2;
+            else if (resizeHandle.includes('n')) anchorShiftY = startHeight / 2 - scaledH / 2;
+
+            marker.scale = nextScale;
+            marker.x = startX + anchorShiftX * Math.cos(theta) - anchorShiftY * Math.sin(theta);
+            marker.y = startY + anchorShiftX * Math.sin(theta) + anchorShiftY * Math.cos(theta);
+
             const scaleField = document.getElementById('markerScale');
+            const scaleInputEl = document.getElementById('markerScaleInput');
+            const xField = document.getElementById('markerX');
+            const yField = document.getElementById('markerY');
             const idField = document.getElementById('markerId');
-            if (scaleField && idField && idField.value === selectedMarkerId) {
-                scaleField.value = marker.scale.toFixed(2);
+            if (idField && idField.value === selectedMarkerId) {
+                if (scaleField) scaleField.value = marker.scale.toFixed(2);
+                if (scaleInputEl) scaleInputEl.value = marker.scale.toFixed(2);
+                if (xField) xField.value = Math.round(marker.x);
+                if (yField) yField.value = Math.round(marker.y);
             }
         }
 
@@ -4428,7 +4678,7 @@ function hideScaleIndicator() {
 }
 
 function hasActiveMarkerInteraction() {
-    return pendingDrag || isDraggingMarker || isResizing || isRotating;
+    return pendingDrag || isDraggingMarker || isResizing || isRotating || isDraggingLabel;
 }
 
 function processPendingEditorMouseMove() {
@@ -4472,7 +4722,8 @@ function queueMarkerUpdate(marker) {
 
 function resetMarkerInteractionState() {
     const markerEl = selectedMarkerId ? markerElementsById.get(selectedMarkerId) : null;
-    if (markerEl) markerEl.classList.remove('dragging', 'no-transition');
+    if (markerEl) markerEl.classList.remove('dragging', 'no-transition', 'label-dragging');
+    if (labelDragMarkerEl) labelDragMarkerEl.classList.remove('dragging', 'no-transition', 'label-dragging');
     if (selectionBox) selectionBox.classList.remove('dragging', 'no-transition');
     resizeContextMarker = null;
     resizeContextMarkerEl = null;
@@ -4484,6 +4735,11 @@ function resetMarkerInteractionState() {
     isDraggingMarker = false;
     isResizing = false;
     isRotating = false;
+    isDraggingLabel = false;
+    labelDragHistoryPushed = false;
+    labelDragMarker = null;
+    labelDragMarkerEl = null;
+    labelDragEl = null;
     resizeHandle = null;
     pendingDrag = false;
     inputLockZoom = false;
@@ -4496,12 +4752,12 @@ function handleEditorMouseUp(event) {
 
     flushPendingEditorMouseMove();
     if (hasActiveMarkerInteraction() && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
-        handleEditorMouseMove({ clientX: event.clientX, clientY: event.clientY });
+        handleEditorMouseMove({ clientX: event.clientX, clientY: event.clientY, shiftKey: !!event.shiftKey, altKey: !!event.altKey });
     }
 
-    const shouldPersist = isDraggingMarker || isResizing || isRotating;
-    const marker = shouldPersist && selectedMarkerId
-        ? markers.find(item => item.id === selectedMarkerId)
+    const shouldPersist = isDraggingMarker || isResizing || isRotating || (isDraggingLabel && labelDragHistoryPushed);
+    const marker = shouldPersist && (labelDragMarker || selectedMarkerId)
+        ? (labelDragMarker || markers.find(item => item.id === selectedMarkerId))
         : null;
 
     resetMarkerInteractionState();
@@ -4514,7 +4770,7 @@ function handleEditorMouseUp(event) {
 // [perf] rAF-coalesced mousemove: collapses many events per frame into one paint
 function _rafHandleEditorMouseMove(e) {
     if (!hasActiveMarkerInteraction()) return;
-    pendingMoveEvent = { clientX: e.clientX, clientY: e.clientY };
+    pendingMoveEvent = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey };
     if (moveRafId) return;
     moveRafId = requestAnimationFrame(() => {
         moveRafId = 0;
@@ -5855,7 +6111,206 @@ document.addEventListener('DOMContentLoaded', () => {
             loadViews();
         });
     }
+
+    initIconLabelPositionControls();
 });
+
+const ICON_LABEL_POS_NAMES = {
+    'top': '正上 (默认)',
+    'bottom': '正下',
+    'left': '左侧',
+    'right': '右侧',
+    'top-left': '左上',
+    'top-right': '右上',
+    'bottom-left': '左下',
+    'bottom-right': '右下',
+    'custom': '自由拖拽'
+};
+
+function syncModalIconLabelUI(pos, ox, oy) {
+    const mode = pos || 'top';
+    const xVal = Math.round(Number(ox) || 0);
+    const yVal = Math.round(Number(oy) || 0);
+    const posEl = document.getElementById('iconLabelPosition');
+    const oxEl = document.getElementById('iconLabelOffsetX');
+    const oyEl = document.getElementById('iconLabelOffsetY');
+    const badge = document.getElementById('iconLabelPosModeBadge');
+    const compass = document.getElementById('iconLabelCompass');
+    if (posEl) posEl.value = mode;
+    if (oxEl && document.activeElement !== oxEl) oxEl.value = xVal;
+    if (oyEl && document.activeElement !== oyEl) oyEl.value = yVal;
+    if (badge) {
+        badge.textContent = mode === 'custom'
+            ? `自由定位 (${xVal}, ${yVal})`
+            : (ICON_LABEL_POS_NAMES[mode] || mode);
+    }
+    if (compass) {
+        compass.querySelectorAll('.compass-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.pos === mode);
+        });
+    }
+}
+
+function syncIconLabelQuickBar(marker) {
+    const bar = document.getElementById('iconLabelQuickBar');
+    if (!bar) return;
+    const shouldShow = !!(
+        marker &&
+        (marker.type || 'icon') === 'icon' &&
+        marker.showIcon !== false &&
+        marker.showLabel !== false &&
+        marker.label &&
+        !isMarkerLocked(marker)
+    );
+    if (!shouldShow) {
+        bar.style.display = 'none';
+        return;
+    }
+    bar.style.display = 'flex';
+    const titleEl = document.getElementById('ilqMarkerTitle');
+    if (titleEl) titleEl.textContent = marker.label || '文字位置';
+    const curPos = marker.labelPosition || 'top';
+    bar.querySelectorAll('.ilq-dir-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.pos === curPos);
+    });
+    const oxEl = document.getElementById('ilqOffsetX');
+    const oyEl = document.getElementById('ilqOffsetY');
+    if (oxEl && document.activeElement !== oxEl) oxEl.value = Math.round(Number(marker.labelOffsetX) || 0);
+    if (oyEl && document.activeElement !== oyEl) oyEl.value = Math.round(Number(marker.labelOffsetY) || 0);
+}
+
+function updateMarkerLabelLayout(markerId, nextPos, nextOx, nextOy, recordHistory = true) {
+    const marker = markers.find(m => String(m.id) === String(markerId));
+    if (!marker || (marker.type || 'icon') !== 'icon') return;
+    if (recordHistory) pushHistory('调整文字相对位置');
+    marker.labelPosition = nextPos || 'top';
+    marker.labelOffsetX = Math.round(Number(nextOx) || 0);
+    marker.labelOffsetY = Math.round(Number(nextOy) || 0);
+    const markerEl = markerElementsById.get(String(marker.id));
+    if (markerEl) {
+        applyMarkerTransform(marker, markerEl);
+    }
+    if (String(selectedMarkerId) === String(marker.id)) {
+        syncIconLabelQuickBar(marker);
+    }
+    const idField = document.getElementById('markerId');
+    if (idField && String(idField.value) === String(marker.id)) {
+        syncModalIconLabelUI(marker.labelPosition, marker.labelOffsetX, marker.labelOffsetY);
+    }
+    queueMarkerUpdate(marker);
+}
+
+function startLabelDrag(marker, markerEl, labelEl, event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const sizeMul = globalMarkerSizeMultiplier || 1.0;
+    const markerScale = marker.scale || 1.0;
+    const unitRatio = markerScale * sizeMul;
+    const rotRad = ((marker.rotation || 0) * Math.PI) / 180;
+
+    let startOx = Number(marker.labelOffsetX) || 0;
+    let startOy = Number(marker.labelOffsetY) || 0;
+    if ((marker.labelPosition || 'top') !== 'custom') {
+        const mRect = markerEl.getBoundingClientRect();
+        const lRect = labelEl.getBoundingClientRect();
+        const scrDx = (lRect.left + lRect.width / 2) - (mRect.left + mRect.width / 2);
+        const scrDy = (lRect.top + lRect.height / 2) - (mRect.top + mRect.height / 2);
+        const cos = Math.cos(rotRad);
+        const sin = Math.sin(rotRad);
+        const denom = Math.max(0.05, editorScale * unitRatio);
+        startOx = Math.round((scrDx * cos + scrDy * sin) / denom);
+        startOy = Math.round((-scrDx * sin + scrDy * cos) / denom);
+    }
+
+    isDraggingLabel = true;
+    labelDragHistoryPushed = false;
+    labelDragMarker = marker;
+    labelDragMarkerEl = markerEl;
+    labelDragEl = labelEl;
+    labelDragStartClientX = event.clientX;
+    labelDragStartClientY = event.clientY;
+    labelDragStartOx = startOx;
+    labelDragStartOy = startOy;
+    labelDragUnitRatio = unitRatio;
+    labelDragRotationRad = rotRad;
+    inputLockZoom = true;
+    try { window.getSelection && window.getSelection().removeAllRanges(); } catch (_) {}
+}
+
+function initIconLabelPositionControls() {
+    // 1) Floating canvas quick bar
+    const quickBar = document.getElementById('iconLabelQuickBar');
+    if (quickBar) {
+        quickBar.addEventListener('mousedown', (e) => e.stopPropagation());
+        quickBar.querySelectorAll('.ilq-dir-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!selectedMarkerId) return;
+                updateMarkerLabelLayout(selectedMarkerId, btn.dataset.pos, 0, 0, true);
+            });
+        });
+        const oxInput = document.getElementById('ilqOffsetX');
+        const oyInput = document.getElementById('ilqOffsetY');
+        const handleQuickOffsetChange = () => {
+            if (!selectedMarkerId) return;
+            const marker = markers.find(m => String(m.id) === String(selectedMarkerId));
+            if (!marker) return;
+            updateMarkerLabelLayout(
+                selectedMarkerId,
+                marker.labelPosition || 'top',
+                oxInput ? oxInput.value : 0,
+                oyInput ? oyInput.value : 0,
+                true
+            );
+        };
+        if (oxInput) oxInput.addEventListener('change', handleQuickOffsetChange);
+        if (oyInput) oyInput.addEventListener('change', handleQuickOffsetChange);
+        const resetQuickBtn = document.getElementById('ilqResetBtn');
+        if (resetQuickBtn) {
+            resetQuickBtn.addEventListener('click', () => {
+                if (!selectedMarkerId) return;
+                updateMarkerLabelLayout(selectedMarkerId, 'top', 0, 0, true);
+            });
+        }
+    }
+
+    // 2) Modal 3x3 compass & offset inputs
+    const compass = document.getElementById('iconLabelCompass');
+    if (compass) {
+        compass.querySelectorAll('[data-pos]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                syncModalIconLabelUI(btn.dataset.pos, 0, 0);
+            });
+        });
+    }
+    const modalOx = document.getElementById('iconLabelOffsetX');
+    const modalOy = document.getElementById('iconLabelOffsetY');
+    const syncModalOffsets = () => {
+        const posEl = document.getElementById('iconLabelPosition');
+        syncModalIconLabelUI(
+            posEl ? posEl.value : 'top',
+            modalOx ? modalOx.value : 0,
+            modalOy ? modalOy.value : 0
+        );
+    };
+    if (modalOx) modalOx.addEventListener('input', syncModalOffsets);
+    if (modalOy) modalOy.addEventListener('input', syncModalOffsets);
+    const resetModalBtn = document.getElementById('resetIconLabelPosBtn');
+    if (resetModalBtn) {
+        resetModalBtn.addEventListener('click', () => syncModalIconLabelUI('top', 0, 0));
+    }
+
+    // 3) Context menu quick 4-direction buttons
+    document.querySelectorAll('#contextLabelPosRow .cml-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const targetId = contextMenuTargetMarkerId;
+            hideContextMenu();
+            if (targetId) {
+                updateMarkerLabelLayout(targetId, btn.dataset.labelPos, 0, 0, true);
+            }
+        });
+    });
+}
 
 window.toggleAdminSidebar = function() {
     const sidebar = document.querySelector('.admin-sidebar');

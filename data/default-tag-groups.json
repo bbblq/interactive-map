@@ -1,0 +1,32 @@
+[
+  {
+    "id": "tg-people",
+    "name": "人员信息",
+    "icon": "👤",
+    "color": "#4a90e2",
+    "markerIds": [
+      "seat-a101",
+      "seat-a102",
+      "seat-a201",
+      "seat-a202",
+      "seat-a301",
+      "fac-reception"
+    ],
+    "sortOrder": 0
+  },
+  {
+    "id": "tg-devices",
+    "name": "打印与设备",
+    "icon": "🖨️",
+    "color": "#e0b25b",
+    "markerIds": [
+      "fac-printer-a",
+      "fac-printer-b",
+      "net-wifi-1",
+      "net-camera-entry",
+      "net-server-rack",
+      "fac-water"
+    ],
+    "sortOrder": 1
+  }
+]

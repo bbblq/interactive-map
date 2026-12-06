@@ -4,10 +4,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>管理后台 - 互动地图</title>
-    <link rel="stylesheet" href="style.css?v=1.7.4">
-    <link rel="stylesheet" href="admin.css?v=1.7.4">
-    <link rel="stylesheet" href="rich-text-editor.css?v=1.7.4">
+    <title>管理后台 - 空间交互地图</title>
+    <link rel="stylesheet" href="admin-base.css?v=2.0.0">
+    <link rel="stylesheet" href="admin.css?v=2.0.0">
+    <link rel="stylesheet" href="rich-text-editor.css?v=2.0.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
@@ -87,7 +87,7 @@
                         <div class="map-editor">
                             <div class="editor-toolbar">
                                 <span class="hint" style="display: block;">
-                                    💡 在地图上右键点击可添加标记
+                                    💡 在地图上右键点击可添加标记 &nbsp;|&nbsp; <a href="#" onclick="event.preventDefault(); startNewFillMarkerDrawing();" style="color:var(--primary-color);font-weight:600;text-decoration:none;">🖌️ 点击直接绘制多边形高亮区域</a>
                                 </span>
                             </div>
 
@@ -109,6 +109,27 @@
                                 <div class="zoom-level" id="editorZoomLevel">100%</div>
                                 <button class="zoom-btn" id="editorZoomOut">−</button>
                                 <button class="zoom-btn" id="editorResetZoom">⟲</button>
+                            </div>
+
+                            <!-- 选中图标点位后显示的文字相对位置快捷条 -->
+                            <div id="iconLabelQuickBar" class="icon-label-quick-bar" style="display: none;">
+                                <span class="ilq-title" id="ilqMarkerTitle">文字位置</span>
+                                <div class="ilq-dirs" role="group" aria-label="快速方向">
+                                    <button type="button" class="ilq-dir-btn" data-pos="top-left" title="左上">↖</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="top" title="正上 (默认)">↑</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="top-right" title="右上">↗</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="left" title="左侧">←</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="right" title="右侧">→</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="bottom-left" title="左下">↙</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="bottom" title="正下">↓</button>
+                                    <button type="button" class="ilq-dir-btn" data-pos="bottom-right" title="右下">↘</button>
+                                </div>
+                                <div class="ilq-offsets">
+                                    <label>X <input type="number" id="ilqOffsetX" step="1" title="水平偏移 (px)"></label>
+                                    <label>Y <input type="number" id="ilqOffsetY" step="1" title="垂直偏移 (px)"></label>
+                                </div>
+                                <button type="button" class="ilq-reset-btn" id="ilqResetBtn" title="恢复默认正上方位置">↺ 重置</button>
+                                <span class="ilq-tip">画布上可直接拖文字</span>
                             </div>
                         </div>
 
@@ -399,14 +420,15 @@
         </div>
     </div>
 
-    <!-- Add/Edit Marker Modal -->
+    <!-- Add/Edit Marker Modal (Redesigned 3-Section Inspector) -->
     <div id="markerFormModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="markerFormTitle">添加标记</h2>
-                <div style="display: flex; gap: 10px; align-items: center;">
+                <div style="display: flex; gap: 8px; align-items: center;">
                     <button type="button" id="pasteMarkerBtn" class="btn btn-secondary btn-sm" style="display: none;"
                         onclick="pasteMarkerData()" title="粘贴已复制的标记数据">📋 粘贴</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="cancelMarkerForm">取消</button>
                     <button type="submit" form="markerForm" class="btn btn-primary btn-sm">保存</button>
                     <button class="close-btn" id="closeMarkerForm">&times;</button>
                 </div>
@@ -416,392 +438,454 @@
                     <input type="hidden" id="markerId">
                     <input type="hidden" id="markerX">
                     <input type="hidden" id="markerY">
+                    <input type="hidden" id="markerScale" value="1.0">
+                    <input type="hidden" id="markerControlUrl" value="">
 
-                    <!-- 标记类型选择 -->
-                    <div class="form-group">
-                        <label>标记类型 *</label>
-                        <div class="marker-type-selector">
-                            <label class="type-option">
-                                <input type="radio" name="markerType" value="text" checked>
-                                <span class="type-option-content">
-                                    <span class="type-option-icon">📝</span>
-                                    <span class="type-option-label">文字标记</span>
-                                </span>
-                            </label>
-                            <label class="type-option">
-                                <input type="radio" name="markerType" value="icon">
-                                <span class="type-option-content">
-                                    <span class="type-option-icon">📍</span>
-                                    <span class="type-option-label">图标标记</span>
-                                </span>
-                            </label>
-                            <label class="type-option">
-                                <input type="radio" name="markerType" value="shape">
-                                <span class="type-option-content">
-                                    <span class="type-option-icon">▭</span>
-                                    <span class="type-option-label">形状标记</span>
-                                </span>
-                            </label>
-                            <label class="type-option">
-                                <input type="radio" name="markerType" value="fill">
-                                <span class="type-option-content">
-                                    <span class="type-option-icon">🖌️</span>
-                                    <span class="type-option-label">填色标记</span>
-                                </span>
-                            </label>
-                        </div>
-                    </div>
+                    <!-- Section 1: 类型与基础信息 -->
+                    <div class="modal-section-card">
+                        <div class="modal-section-title">基础信息与类型</div>
 
-                    <!-- 文字标记专属设置 -->
-                    <div id="textMarkerSettings" class="marker-settings">
                         <div class="form-group">
-                            <label>文字内容 *</label>
-                            <input type="text" id="textContent" placeholder="输入文字内容" required>
-                        </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>字体大小</label>
-                                <input type="number" id="fontSize" value="14" min="1">
-                            </div>
-                            <div class="form-group">
-                                <label>文字颜色</label>
-                                <input type="color" id="textColor" value="#333333" class="color-swatch">
-                            </div>
-                            <div class="form-group">
-                                <label>不透明度: <span id="textColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="textColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                            <div class="marker-type-selector">
+                                <label class="type-option">
+                                    <input type="radio" name="markerType" value="icon" checked>
+                                    <span class="type-option-content">
+                                        <span class="type-option-icon">📍</span>
+                                        <span class="type-option-label">图标点位</span>
+                                    </span>
+                                </label>
+                                <label class="type-option">
+                                    <input type="radio" name="markerType" value="fill">
+                                    <span class="type-option-content">
+                                        <span class="type-option-icon">🖌️</span>
+                                        <span class="type-option-label">多边形高亮区</span>
+                                    </span>
+                                </label>
+                                <label class="type-option">
+                                    <input type="radio" name="markerType" value="text">
+                                    <span class="type-option-content">
+                                        <span class="type-option-icon">📝</span>
+                                        <span class="type-option-label">文字标注</span>
+                                    </span>
+                                </label>
+                                <label class="type-option">
+                                    <input type="radio" name="markerType" value="shape">
+                                    <span class="type-option-content">
+                                        <span class="type-option-icon">▭</span>
+                                        <span class="type-option-label">几何形状</span>
+                                    </span>
+                                </label>
                             </div>
                         </div>
 
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>背景颜色</label>
-                                <input type="color" id="bgColor" value="#ffffff" class="color-swatch">
-                            </div>
-                            <div class="form-group">
-                                <label>边框颜色</label>
-                                <input type="color" id="borderColor" value="#cccccc" class="color-swatch">
-                            </div>
-                        </div>
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>背景不透明度: <span id="bgColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="bgColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                            <div class="form-group">
-                                <label>边框不透明度: <span id="borderColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="borderColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label>边框宽度 (px)</label>
-                            <input type="number" id="borderWidth" value="1" min="0" max="10">
-                        </div>
-                    </div>
-
-                    <!-- 图标标记专属设置 -->
-                    <div id="iconMarkerSettings" class="marker-settings" style="display: none;">
-                        <div class="form-group">
-                            <label>图标类型 *</label>
-                            <!-- 网格选择器: 每张卡片显示 SVG + 名称, 点击选中. 真实视觉选, 不用先点开下拉 -->
-                            <div id="iconCategoryGrid" class="icon-category-grid"></div>
-                            <!-- 隐藏的 select 保留 (兼容表单序列化/required 验证/旧逻辑), 跟 grid 双向同步 -->
-                            <select id="iconCategory" required style="display: none;">
-                                <option value="person">👤 人员</option>
-                                <option value="printer">🖨️ 打印机</option>
-                                <option value="water">💧 饮水机</option>
-                                <option value="shredder">📄 碎纸机</option>
-                                <option value="meeting">🏢 会议室</option>
-                                <option value="other">📌 其他</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label>图标预览</label>
-                            <div id="markerIconPreview"
-                                style="width: 50px; height: 50px; border: 1px dashed #ccc; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #f9f9f9; margin-top: 5px;">
-                                <span style="font-size: 12px; color: #999;">预览</span>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="checkbox-label">
-                                <input type="checkbox" id="showIcon" checked>
-                                <span>显示Emoji图标</span>
-                            </label>
-                            <small style="color: var(--text-secondary); font-size: 12px;">取消勾选后仅显示标签名称</small>
-                        </div>
-
-                        <div class="form-group">
-                            <label>标签名称 *</label>
-                            <input type="text" id="iconLabel" placeholder="例如：张三、打印机A" required>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="checkbox-label">
-                                <input type="checkbox" id="showIconLabel" checked>
-                                <span>显示标签名称</span>
-                            </label>
-                            <small style="color: var(--text-secondary); font-size: 12px;">勾选后在地图上显示标签名称</small>
-                        </div>
-                    </div>
-
-                    <!-- 文字标记的详情 -->
-                    <div id="textMarkerDetails" class="marker-settings">
-                        <!-- 公共变换设置: 旋转角度 (文字/图标都可见) -->
-                        <div class="form-group">
-                            <label>旋转角度 (°)</label>
-                            <div style="display: flex; gap: 6px; align-items: center;">
-                                <input type="number" id="markerRotation" value="0" min="-360" max="360" step="1"
-                                    style="flex: 1;">
-                                <button type="button" class="btn btn-secondary" id="resetRotationBtn"
-                                    onclick="resetMarkerRotation()"
-                                    style="padding: 6px 10px; font-size: 16px;" title="重置为 0°">↺</button>
-                            </div>
-                            <small style="color: var(--text-secondary); font-size: 12px;">拖动编辑器中的绿色旋转把手, 或直接输入角度</small>
-                        </div>
-
-                        <div class="form-group">
-                            <label>层级 (Z-Order) - 数字大者在上</label>
-                            <div style="display:flex;gap:6px;align-items:center;">
-                                <input type="number" id="markerZIndex" value="0" step="1" style="flex:1;min-width:0;">
-                                <button type="button" id="bringToFrontBtn" title="置于顶层"
-                                    style="padding:6px 10px;white-space:nowrap;cursor:pointer;">⤒︎ 顶层</button>
-                                <button type="button" id="sendToBackBtn" title="置于底层"
-                                    style="padding:6px 10px;white-space:nowrap;cursor:pointer;">⤓︎ 底层</button>
-                            </div>
-                            <small style="color: var(--text-secondary); font-size: 12px;">
-                                大数字覆盖在上面, 解决大标记挡住小标记的问题
-                            </small>
-                        </div>
-
-                        <div class="form-group">
-                            <label>详情</label>
-                            <div class="rich-text-toolbar">
-                                <button type="button" class="toolbar-btn" onclick="formatText('bold')"
-                                    title="粗体"><b>B</b></button>
-                                <button type="button" class="toolbar-btn" onclick="formatText('italic')"
-                                    title="斜体"><i>I</i></button>
-                                <button type="button" class="toolbar-btn" onclick="formatText('underline')"
-                                    title="下划线"><u>U</u></button>
-                                <span class="toolbar-divider"></span>
-                                <button type="button" class="toolbar-btn" onclick="insertLink()"
-                                    title="插入链接">🔗</button>
-                                <button type="button" class="toolbar-btn" onclick="formatText('removeFormat')"
-                                    title="清除格式">✕</button>
-                            </div>
-                            <div id="textDetails" class="rich-text-editor" contenteditable="true"
-                                data-placeholder="填写详细信息（可选）&#10;支持粗体、斜体、下划线和超链接"></div>
-                            <small style="color: var(--text-secondary); font-size: 12px;">支持文字格式和超链接</small>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="showDetails">
-                            <span>显示详情</span>
-                        </label>
-                        <small style="color: var(--text-secondary); font-size: 12px;">勾选后前端可点击查看详细信息</small>
-                    </div>
-
-                    <!-- 图标标记的额外信息 -->
-                    <div id="iconExtraInfo" class="marker-settings" style="display: none;">
-                        <div class="form-group">
-                            <label>描述</label>
-                            <textarea id="markerDescription" placeholder="详细描述（可选）" rows="3"></textarea>
-                        </div>
-
-                        <div class="form-group">
-                            <label>部门</label>
-                            <input type="text" id="markerDepartment" placeholder="所属部门（可选）">
-                        </div>
-
-                        <div class="form-group">
-                            <label>电话</label>
-                            <input type="text" id="markerPhone" placeholder="联系电话（可选）">
-                        </div>
-
-                        <div class="form-group">
-                            <label>邮箱</label>
-                            <input type="email" id="markerEmail" placeholder="电子邮箱（可选）">
-                        </div>
-                    </div>
-
-                    <!-- 形状标记专属设置 -->
-                    <div id="shapeMarkerSettings" class="marker-settings" style="display: none;">
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>形状类型 *</label>
-                                <select id="shapeType" required>
-                                    <option value="rect">▭ 矩形</option>
-                                    <option value="circle">● 圆形</option>
-                                    <option value="arrow">▶ 箭头</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label>分类</label>
-                                <select id="shapeCategory">
-                                    <option value="other">其他</option>
-                                    <option value="person">人员</option>
-                                    <option value="meeting">会议室</option>
-                                    <option value="server">机房</option>
-                                    <option value="printer">打印机</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <!-- 箭头专属设置 (只在 shapeType=arrow 时显示) -->
-                        <div id="arrowOnlySettings">
+                        <!-- 图标点位基础字段 -->
+                        <div id="iconMarkerSettings" class="marker-settings" style="display: none;">
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label>箭头样式 *</label>
-                                    <select id="arrowStyle">
-                                        <option value="solid">▶ 实心粗</option>
-                                        <option value="thin">▷ 细长</option>
-                                        <option value="double">⇄ 双向</option>
+                                    <label>点位名称 *</label>
+                                    <input type="text" id="iconLabel" placeholder="例如：A101 张伟、打印机 A" required>
+                                </div>
+                                <div class="form-group" style="display: flex; align-items: flex-end; gap: 16px; padding-bottom: 10px;">
+                                    <label class="checkbox-label" style="margin: 0; font-weight: 500;">
+                                        <input type="checkbox" id="showIcon" checked>
+                                        <span>显示图标</span>
+                                    </label>
+                                    <label class="checkbox-label" style="margin: 0; font-weight: 500;">
+                                        <input type="checkbox" id="showIconLabel" checked>
+                                        <span>显示名称</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label style="margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between;">
+                                    <span>文字与图标位置关系</span>
+                                    <span id="iconLabelPosModeBadge" style="font-size: 12px; color: #2563eb; font-weight: 500;">正上 (默认)</span>
+                                </label>
+                                <div class="icon-label-pos-card">
+                                    <div class="icon-label-compass" id="iconLabelCompass">
+                                        <button type="button" class="compass-btn" data-pos="top-left" title="左上">↖</button>
+                                        <button type="button" class="compass-btn active" data-pos="top" title="正上 (默认)">↑</button>
+                                        <button type="button" class="compass-btn" data-pos="top-right" title="右上">↗</button>
+                                        <button type="button" class="compass-btn" data-pos="left" title="左侧">←</button>
+                                        <button type="button" class="compass-center" data-pos="top" title="图标固定中心 · 点击重置上方">📍</button>
+                                        <button type="button" class="compass-btn" data-pos="right" title="右侧">→</button>
+                                        <button type="button" class="compass-btn" data-pos="bottom-left" title="左下">↙</button>
+                                        <button type="button" class="compass-btn" data-pos="bottom" title="正下">↓</button>
+                                        <button type="button" class="compass-btn" data-pos="bottom-right" title="右下">↘</button>
+                                    </div>
+                                    <input type="hidden" id="iconLabelPosition" value="top">
+                                    <div class="icon-label-offset-fields">
+                                        <div class="il-offset-row">
+                                            <label>水平偏移 X (px)</label>
+                                            <input type="number" id="iconLabelOffsetX" value="0" step="1">
+                                        </div>
+                                        <div class="il-offset-row">
+                                            <label>垂直偏移 Y (px)</label>
+                                            <input type="number" id="iconLabelOffsetY" value="0" step="1">
+                                        </div>
+                                        <div class="il-offset-actions">
+                                            <button type="button" class="btn btn-secondary btn-sm" id="resetIconLabelPosBtn">↺ 重置默认上方</button>
+                                            <span class="il-drag-hint">提示：选中点位后也可在地图上直接拖拽文字</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                                    <label style="margin: 0;">图标类型 *</label>
+                                    <div id="markerIconPreview"
+                                        style="width: 32px; height: 32px; border: 1px solid #cbd5e1; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: #fff;">
+                                    </div>
+                                </div>
+                                <div id="iconCategoryGrid" class="icon-category-grid"></div>
+                                <select id="iconCategory" required style="display: none;">
+                                    <option value="person">人员信息</option>
+                                    <option value="printer">打印机</option>
+                                    <option value="water">饮水机</option>
+                                    <option value="shredder">碎纸机</option>
+                                    <option value="meeting">会议室</option>
+                                    <option value="other">其他</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 多边形高亮区名称 -->
+                        <div id="fillIdentityRow" class="marker-settings" style="display: none;">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>区域名称 / 标注文字</label>
+                                    <input type="text" id="fillLabel" placeholder="例如：开放办公区、大会议区">
+                                    <input type="hidden" id="fillTextContent">
+                                </div>
+                                <div class="form-group" style="display: flex; align-items: flex-end; padding-bottom: 10px;">
+                                    <label class="checkbox-label" style="margin: 0; font-weight: 500;">
+                                        <input type="checkbox" id="fillShowText" checked>
+                                        <span>在地图区域上显示名称</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 文字标注名称 -->
+                        <div id="textIdentityRow" class="marker-settings" style="display: none;">
+                            <div class="form-group">
+                                <label>文字内容 *</label>
+                                <input type="text" id="textContent" placeholder="输入文字内容" required>
+                            </div>
+                        </div>
+
+                        <!-- 形状名称与分类 -->
+                        <div id="shapeIdentityRow" class="marker-settings" style="display: none;">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>名称 (可选)</label>
+                                    <input type="text" id="shapeLabel" placeholder="如：通道箭头">
+                                </div>
+                                <div class="form-group">
+                                    <label>分类</label>
+                                    <select id="shapeCategory">
+                                        <option value="other">其他</option>
+                                        <option value="person">人员</option>
+                                        <option value="meeting">会议室</option>
+                                        <option value="server">机房</option>
+                                        <option value="printer">打印机</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 通用状态与编号 -->
+                        <div id="spatialMetaFields" class="form-row" style="margin-bottom: 0;">
+                            <div class="form-group">
+                                <label>当前状态</label>
+                                <select id="markerStatus">
+                                    <option value="">默认 (不显示状态)</option>
+                                    <option value="online">正常 / 在岗 / 可用</option>
+                                    <option value="busy">忙碌 / 使用中</option>
+                                    <option value="maintenance">待维护 / 缺纸</option>
+                                    <option value="offline">离线 / 暂停</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>工位号 / 设备编号 / IP</label>
+                                <input type="text" id="markerDeviceCode" placeholder="如 SEAT-A101 或 10.10.5.30">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 2: 专属外观与人员/区域信息 -->
+                    <div class="modal-section-card" id="markerStyleSection">
+                        <div class="modal-section-title">外观样式与属性</div>
+
+                        <!-- 图标点位人员/设备描述 -->
+                        <div id="iconExtraInfo" class="marker-settings" style="display: none;">
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label>所属部门</label>
+                                    <input type="text" id="markerDepartment" placeholder="如 架构研发组">
+                                </div>
+                                <div class="form-group">
+                                    <label>联系电话 / 分机</label>
+                                    <input type="text" id="markerPhone" placeholder="如 分机 8101">
+                                </div>
+                                <div class="form-group">
+                                    <label>电子邮箱</label>
+                                    <input type="email" id="markerEmail" placeholder="name@company.local">
+                                </div>
+                            </div>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>简短描述 / 当前任务</label>
+                                <textarea id="markerDescription" placeholder="例如：负责打印机耗材维护、部门工位调整等（可选）" rows="2"></textarea>
+                            </div>
+                        </div>
+
+                        <!-- 多边形高亮区样式 -->
+                        <div id="fillMarkerSettings" class="marker-settings" style="display: none;">
+                            <input type="hidden" id="fillMarkerPoints">
+
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #eef4ff; padding: 10px 12px; border-radius: 8px; border: 1px solid #bfdbfe; margin-bottom: 14px;">
+                                <div>
+                                    <div style="font-weight: 600; color: #1e40af; font-size: 13px;">多边形高亮顶点</div>
+                                    <div id="fillMarkerPointsInfo" style="font-size: 12px; color: #475569; margin-top: 2px;">尚无多边形数据</div>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" id="redrawFillPolygonBtn">🖌️ 绘制 / 调整顶点</button>
+                            </div>
+
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label>文字位置</label>
+                                    <select id="fillTextPosition">
+                                        <option value="top-left">↖ 左上 (外)</option>
+                                        <option value="top-center">↑ 上中 (外)</option>
+                                        <option value="top-right">↗ 右上 (外)</option>
+                                        <option value="center-left">← 左中 (内)</option>
+                                        <option value="center" selected>○ 居中 (内)</option>
+                                        <option value="center-right">→ 右中 (内)</option>
+                                        <option value="bottom-left">↙ 左下 (外)</option>
+                                        <option value="bottom-center">↓ 下中 (外)</option>
+                                        <option value="bottom-right">↘ 右下 (外)</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label>锚点位置 *</label>
-                                    <select id="arrowAnchor">
-                                        <option value="tip" selected>▶ 尖端 (拖动时鼠标停哪尖就到哪)</option>
-                                        <option value="center">● 中心 (跟其他形状一致)</option>
-                                        <option value="tail">◀ 尾部 (鼠标停尾尖就到尾巴)</option>
-                                    </select>
+                                    <label>文字字号 (px)</label>
+                                    <input type="number" id="fillFontSize" value="16" min="8" step="1">
+                                </div>
+                                <div class="form-group">
+                                    <label>边框宽度 (px)</label>
+                                    <input type="number" id="fillMarkerStrokeWidth" value="2.5" min="0" max="50" step="0.5">
+                                </div>
+                            </div>
+
+                            <div class="color-alpha-grid">
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>填充颜色</span>
+                                        <span><span id="fillMarkerFillColorAlphaLabel">30</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="fillMarkerFillColor" value="#4a90e2" class="color-swatch">
+                                        <input type="range" id="fillMarkerFillColorAlpha" min="0" max="100" value="30" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>边框颜色</span>
+                                        <span><span id="fillMarkerStrokeColorAlphaLabel">80</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="fillMarkerStrokeColor" value="#4a90e2" class="color-swatch">
+                                        <input type="range" id="fillMarkerStrokeColorAlpha" min="0" max="100" value="80" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>文字颜色</span>
+                                        <span><span id="fillTextColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="fillTextColor" value="#222222" class="color-swatch">
+                                        <input type="range" id="fillTextColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>区域说明 (可选)</label>
+                                <textarea id="fillDescription" rows="2" placeholder="简短区域说明"></textarea>
+                            </div>
+                        </div>
+
+                        <!-- 文字标注样式 -->
+                        <div id="textMarkerSettings" class="marker-settings" style="display: none;">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>字体大小 (px)</label>
+                                    <input type="number" id="fontSize" value="14" min="1">
+                                </div>
+                                <div class="form-group">
+                                    <label>边框宽度 (px)</label>
+                                    <input type="number" id="borderWidth" value="1" min="0" max="10">
+                                </div>
+                            </div>
+
+                            <div class="color-alpha-grid">
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>文字颜色</span>
+                                        <span><span id="textColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="textColor" value="#333333" class="color-swatch">
+                                        <input type="range" id="textColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>背景颜色</span>
+                                        <span><span id="bgColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="bgColor" value="#ffffff" class="color-swatch">
+                                        <input type="range" id="bgColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>边框颜色</span>
+                                        <span><span id="borderColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="borderColor" value="#cccccc" class="color-swatch">
+                                        <input type="range" id="borderColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>填充颜色</label>
-                                <input type="color" id="fillColor" value="#4a90e2" class="color-swatch">
+                        <!-- 形状标记样式 -->
+                        <div id="shapeMarkerSettings" class="marker-settings" style="display: none;">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>形状类型 *</label>
+                                    <select id="shapeType" required>
+                                        <option value="rect">▭ 矩形</option>
+                                        <option value="circle">● 圆形</option>
+                                        <option value="arrow">▶ 箭头</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>描边宽度 (px)</label>
+                                    <input type="number" id="strokeWidth" value="2" min="0" max="50" step="0.5">
+                                </div>
                             </div>
-                            <div class="form-group">
-                                <label>填充不透明度: <span id="fillColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="fillColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                        </div>
 
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>描边颜色</label>
-                                <input type="color" id="strokeColor" value="#222222" class="color-swatch">
+                            <div id="arrowOnlySettings" style="display: none;">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>箭头样式</label>
+                                        <select id="arrowStyle">
+                                            <option value="solid">▶ 实心粗</option>
+                                            <option value="thin">▷ 细长</option>
+                                            <option value="double">⇄ 双向</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>锚点位置</label>
+                                        <select id="arrowAnchor">
+                                            <option value="tip" selected>▶ 尖端</option>
+                                            <option value="center">● 中心</option>
+                                            <option value="tail">◀ 尾部</option>
+                                        </select>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="form-group">
-                                <label>描边不透明度: <span id="strokeColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="strokeColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                            <div class="form-group">
-                                <label>描边宽度 (源图像素)</label>
-                                <input type="number" id="strokeWidth" value="2" min="0" max="50" step="0.5">
-                            </div>
-                        </div>
 
-                        <div class="form-group">
-                            <label>名称 (可选, 显示在侧边栏列表)</label>
-                            <input type="text" id="shapeLabel" placeholder="如: 会议室 A">
-                        </div>
+                            <div class="color-alpha-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>填充颜色</span>
+                                        <span><span id="fillColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="fillColor" value="#4a90e2" class="color-swatch">
+                                        <input type="range" id="fillColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                                <div class="color-alpha-card">
+                                    <div class="color-alpha-card-head">
+                                        <span>描边颜色</span>
+                                        <span><span id="strokeColorAlphaLabel">100</span>%</span>
+                                    </div>
+                                    <div class="color-alpha-inline">
+                                        <input type="color" id="strokeColor" value="#222222" class="color-swatch">
+                                        <input type="range" id="strokeColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
+                                    </div>
+                                </div>
+                            </div>
 
-                        <div class="form-group">
-                            <label>描述 (可选)</label>
-                            <textarea id="shapeDescription" rows="2" placeholder="简短文本描述"></textarea>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>描述 (可选)</label>
+                                <textarea id="shapeDescription" rows="2" placeholder="简短文本描述"></textarea>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Fill marker settings -->
-                    <div id="fillMarkerSettings" class="marker-settings" style="display: none;">
-                        <input type="hidden" id="fillMarkerPoints">
-
-                        <div class="form-group" style="background: rgba(74,144,226,0.08); padding: 10px 12px; border-radius: 6px; border-left: 3px solid var(--primary-color, #4a90e2);">
-                            <div style="display: flex; align-items: center; gap: 10px;">
-                                <span style="color: var(--primary-color, #4a90e2); font-weight: 600;">🖌️ 填色标记</span>
-                                <button type="button" class="btn btn-secondary" id="redrawFillPolygonBtn" style="margin-left: auto; padding: 6px 12px; font-size: 13px;">绘制 / 编辑顶点</button>
-                            </div>
-                            <div id="fillMarkerPointsInfo" style="margin-top: 6px; font-size: 12px; color: #666;">尚无多边形数据</div>
+                    <!-- Section 3: 详情弹窗与变换控制 -->
+                    <div class="modal-section-card" id="textMarkerDetails" style="margin-bottom: 0;">
+                        <div class="modal-section-title">
+                            <span>详情弹窗与位置变换</span>
+                            <label class="checkbox-label" style="margin: 0; font-weight: 500; font-size: 13px;">
+                                <input type="checkbox" id="showDetails" checked>
+                                <span>前端点击可查看详情</span>
+                            </label>
                         </div>
 
                         <div class="form-group">
-                            <label>文字内容</label>
-                            <input type="text" id="fillTextContent" placeholder="例如：销售部">
+                            <div class="rich-text-toolbar">
+                                <button type="button" class="toolbar-btn" onclick="formatText('bold')" title="粗体"><b>B</b></button>
+                                <button type="button" class="toolbar-btn" onclick="formatText('italic')" title="斜体"><i>I</i></button>
+                                <button type="button" class="toolbar-btn" onclick="formatText('underline')" title="下划线"><u>U</u></button>
+                                <span class="toolbar-divider"></span>
+                                <button type="button" class="toolbar-btn" onclick="insertLink()" title="插入链接">🔗</button>
+                                <button type="button" class="toolbar-btn" onclick="formatText('removeFormat')" title="清除格式">✕</button>
+                            </div>
+                            <div id="textDetails" class="rich-text-editor" contenteditable="true"
+                                data-placeholder="填写任务详情、设备驱动地址或补充说明（支持加粗与超链接）"></div>
                         </div>
 
-                        <div class="form-group">
-                            <label>文字位置</label>
-                            <select id="fillTextPosition">
-                                <option value="top-left">↖ 左上 (多边形外)</option>
-                                <option value="top-center">↑ 上中 (多边形外)</option>
-                                <option value="top-right">↗ 右上 (多边形外)</option>
-                                <option value="center-left">← 左中 (内)</option>
-                                <option value="center" selected>○ 居中 (内)</option>
-                                <option value="center-right">→ 右中 (内)</option>
-                                <option value="bottom-left">↙ 左下 (多边形外)</option>
-                                <option value="bottom-center">↓ 下中 (多边形外)</option>
-                                <option value="bottom-right">↘ 右下 (多边形外)</option>
-                            </select>
-                        </div>
-
-                        <div class="form-row">
+                        <div class="form-row-3" style="margin-bottom: 0;">
                             <div class="form-group">
-                                <label>字体大小</label>
-                                <input type="number" id="fillFontSize" value="16" min="8" step="1">
+                                <label>缩放比例 / 锚点</label>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input type="number" id="markerScaleInput" value="1.0" min="0.1" max="10" step="0.05" style="width: 74px; flex: 0 0 74px;">
+                                    <select id="markerScaleAnchor" title="修改缩放比例时的固定锚点" style="flex: 1; min-width: 0;">
+                                        <option value="top-left" selected>↖ 左上角 (默认)</option>
+                                        <option value="center">● 居中</option>
+                                        <option value="top-right">↗ 右上角</option>
+                                        <option value="bottom-left">↙ 左下角</option>
+                                        <option value="bottom-right">↘ 右下角</option>
+                                    </select>
+                                </div>
                             </div>
                             <div class="form-group">
-                                <label>文字颜色</label>
-                                <input type="color" id="fillTextColor" value="#222222" class="color-swatch">
+                                <label>旋转角度 (°)</label>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input type="number" id="markerRotation" value="0" min="-360" max="360" step="1" style="flex: 1;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="resetRotationBtn"
+                                        onclick="resetMarkerRotation()" title="重置为 0°">↺</button>
+                                </div>
                             </div>
                             <div class="form-group">
-                                <label>文字透明度 <span id="fillTextColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="fillTextColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                        </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>填充颜色</label>
-                                <input type="color" id="fillMarkerFillColor" value="#4a90e2" class="color-swatch">
-                            </div>
-                            <div class="form-group">
-                                <label>填充透明度 <span id="fillMarkerFillColorAlphaLabel">50</span>%</label>
-                                <input type="range" id="fillMarkerFillColorAlpha" min="0" max="100" value="50" step="1" class="color-alpha">
+                                <label>层级 (Z-Order)</label>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input type="number" id="markerZIndex" value="0" step="1" style="flex: 1; min-width: 0;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="bringToFrontBtn" title="置于顶层">顶层</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="sendToBackBtn" title="置于底层">底层</button>
+                                </div>
                             </div>
                         </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label>边框颜色</label>
-                                <input type="color" id="fillMarkerStrokeColor" value="#222222" class="color-swatch">
-                            </div>
-                            <div class="form-group">
-                                <label>边框透明度 <span id="fillMarkerStrokeColorAlphaLabel">100</span>%</label>
-                                <input type="range" id="fillMarkerStrokeColorAlpha" min="0" max="100" value="100" step="1" class="color-alpha">
-                            </div>
-                            <div class="form-group">
-                                <label>边框宽度 (源图像素)</label>
-                                <input type="number" id="fillMarkerStrokeWidth" value="2" min="0" max="50" step="0.5">
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label>名称 (可选, 显示在侧边栏列表)</label>
-                            <input type="text" id="fillLabel" placeholder="例如：销售区">
-                        </div>
-
-                        <div class="form-group">
-                            <label>描述 (可选)</label>
-                            <textarea id="fillDescription" rows="2" placeholder="简短文本描述 (区别于下面的富文本详情)"></textarea>
-                        </div>
-
-                    </div>
-
-                    <!-- Hidden field for marker scale -->
-                    <input type="hidden" id="markerScale" value="1.0">
-
-                    <div class="form-actions" style="display: none;">
-                        <button type="button" class="btn btn-secondary" id="cancelMarkerForm">取消</button>
-                        <button type="submit" class="btn btn-primary">保存</button>
                     </div>
                 </form>
             </div>
@@ -904,9 +988,22 @@
             <span class="context-menu-icon">📋</span>
             <span class="context-menu-label">复制当前标记</span>
         </div>
+        <div class="context-menu-item" data-action="edit-fill-vertices" id="editFillVerticesMenuItem" style="display: none;">
+            <span class="context-menu-icon">📐</span>
+            <span class="context-menu-label">编辑多边形顶点</span>
+        </div>
         <div class="context-menu-item" data-action="edit-marker" id="editMarkerMenuItem" style="display: none;">
             <span class="context-menu-icon">✏️</span>
             <span class="context-menu-label">修改当前标记</span>
+        </div>
+        <div class="context-menu-label-row" id="contextLabelPosRow" style="display: none;">
+            <span class="cml-title">文字位置</span>
+            <div class="cml-btns">
+                <button type="button" class="cml-btn" data-label-pos="top" title="正上">↑</button>
+                <button type="button" class="cml-btn" data-label-pos="bottom" title="正下">↓</button>
+                <button type="button" class="cml-btn" data-label-pos="left" title="左侧">←</button>
+                <button type="button" class="cml-btn" data-label-pos="right" title="右侧">→</button>
+            </div>
         </div>
         <div class="context-menu-item" data-action="delete-marker" id="deleteMarkerMenuItem"
             style="display: none; color: #ff4d4f;">
@@ -992,7 +1089,8 @@
         </div>
     </div>
 
-    <script src="admin.js?v=1.7.4"></script>
+    <script src="icons.js?v=2.0.0"></script>
+    <script src="admin.js?v=2.0.0"></script>
 </body>
 
 </html>

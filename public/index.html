@@ -4,144 +4,271 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>互动地图 - Interactive Map</title>
-  <link rel="stylesheet" href="style.css?v=1.7.4">
+  <title>空间交互地图 · Office &amp; IoT Workbench</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
 </head>
 
 <body>
-  <!-- Header -->
-  <header class="header">
-    <div class="logo">
-      <div class="logo-icon" id="headerLogoContainer">
-        <img id="headerLogo" src="" alt="Logo" style="display: none; width: 100%; height: 100%; object-fit: contain;">
-        <span id="defaultLogoIcon">🗺️</span>
-      </div>
-      <h1 id="headerTitle">互动地图</h1>
+  <!-- Slim Tactical Header -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <button type="button" class="icon-btn mobile-only" id="mobileLeftToggle" aria-label="打开筛选面板" title="筛选与图层">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+      </button>
+      <a href="/" class="brand">
+        <span class="brand-logo" id="headerLogoContainer">
+          <img id="headerLogo" src="" alt="Logo" style="display: none;">
+          <svg id="defaultLogoIcon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+            <line x1="9" y1="3" x2="9" y2="18"/>
+            <line x1="15" y1="6" x2="15" y2="21"/>
+          </svg>
+        </span>
+        <span class="brand-title" id="headerTitle">空间交互地图</span>
+      </a>
     </div>
-    <div class="search-container">
-      <input type="text" id="searchInput" class="search-input" placeholder="🔍 搜索标记、人员、部门...">
-      <div id="searchResults" class="search-results"></div>
-    </div>
-    <div class="header-actions" style="display:flex;gap:8px;align-items:center;margin-left:12px;">
-      <button id="exportBtn" class="btn btn-secondary" title="导出地图 (JPG / PDF)" style="white-space:nowrap;">⬇ 导出</button>
+
+    <nav class="topbar-views" id="viewSwitcher" aria-label="空间视图切换">
+      <!-- Populated dynamically from /api/views/public -->
+    </nav>
+
+    <div class="topbar-right">
+      <span class="topbar-stat" id="visibleCounter" title="当前可见点位数">0 / 0 点位</span>
+      <button type="button" class="topbar-btn" id="exportBtn" title="导出高清图片或矢量 PDF">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span class="hide-sm">导出</span>
+      </button>
+      <a href="/admin" class="topbar-btn topbar-btn-accent" id="adminLinkBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="hide-sm">管理后台</span>
+      </a>
+      <button type="button" class="icon-btn mobile-only" id="mobileRightToggle" aria-label="打开点位目录" title="点位目录">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      </button>
     </div>
   </header>
 
-  <!-- Main Container -->
-  <div class="container">
-    <!-- Sidebar -->
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar-toggle" id="sidebarToggle">→</div>
-      <div class="sidebar-content">
-        <h2>📍 标签分组</h2>
-        <div class="category-actions" id="categoryActions">
-          <button class="cat-action-btn" onclick="showAllCategories()">👁 全部显示</button>
-          <button class="cat-action-btn" onclick="hideAllCategories()">🚫 全部隐藏</button>
+  <!-- Main 3-Column Workbench -->
+  <div class="workbench" id="workbench">
+    <div class="drawer-scrim" id="drawerScrim"></div>
+
+    <!-- Left Sidebar: Layer Controls & 2-Column Category Grid -->
+    <aside class="panel-left" id="leftPanel" aria-label="图层与标点筛选">
+      <div class="panel-scroll">
+        <!-- Map Display Switches -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>地图显示</h2>
+          </div>
+          <label class="switch-row">
+            <span class="switch-label">显示标点名称</span>
+            <input type="checkbox" id="toggleLabelsSwitch" class="switch-input" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-label">图纸暗色反相</span>
+            <input type="checkbox" id="toggleBlueprintSwitch" class="switch-input">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </section>
+
+        <!-- Role / Status Segmented Filter & Bulk Actions -->
+        <section class="panel-section">
+          <div class="section-head">
+            <h2>标点筛选</h2>
+            <button type="button" class="text-action" id="resetFiltersBtn">重置筛选</button>
+          </div>
+
+          <div class="segmented-control" id="roleFilterGroup" role="tablist" aria-label="点位分类筛选">
+            <button type="button" class="seg-btn active" data-role="all" role="tab" aria-selected="true">全部</button>
+            <button type="button" class="seg-btn" data-role="people" role="tab" aria-selected="false">人员信息</button>
+            <button type="button" class="seg-btn" data-role="devices" role="tab" aria-selected="false">打印/设备</button>
+            <button type="button" class="seg-btn" data-role="areas" role="tab" aria-selected="false">高亮区域</button>
+          </div>
+
+          <div class="bulk-actions">
+            <button type="button" class="bulk-btn" id="showAllBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              选中全部标点
+            </button>
+            <button type="button" class="bulk-btn" id="hideAllBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              清除选中标点
+            </button>
+          </div>
+        </section>
+
+        <!-- 2-Column Category Grid (GamerSky-inspired dense interactive toggles) -->
+        <div id="categoriesContainer" class="categories-sections">
+          <!-- Populated dynamically -->
         </div>
-        <div id="categories"></div>
-        
-        <!-- Footer -->
-        <div class="sidebar-footer">
-          <a href="https://github.com/bbblq/interactive-map" target="_blank" rel="noopener noreferrer">
-            Powered by bbblq
-          </a>
-        </div>
+
+        <footer class="panel-footer">
+          <a href="/admin">进入编辑器管理点位</a>
+        </footer>
       </div>
     </aside>
 
-    <!-- Map Container -->
-    <main class="map-container">
+    <!-- Center Interactive Map Stage -->
+    <main class="map-stage" id="mapStage">
+      <!-- Edge-Docked Sidebar Collapse Tabs -->
+      <button type="button" class="edge-tab edge-tab-left" id="leftCollapseTab" title="收起/展开左侧筛选">
+        <span class="edge-arrow">«</span>
+        <span class="edge-text">收起</span>
+      </button>
+      <button type="button" class="edge-tab edge-tab-right" id="rightCollapseTab" title="收起/展开右侧目录">
+        <span class="edge-text">收起</span>
+        <span class="edge-arrow">»</span>
+      </button>
+
+      <!-- Interactive Pan/Zoom Canvas -->
       <div id="mapWrapper" class="map-wrapper">
         <div id="mapImage" class="map-image">
-          <img id="mapImg" src="" alt="互动地图" decoding="async" fetchpriority="high" style="display: none;">
+          <img id="mapImg" src="" alt="空间平面图" decoding="async" fetchpriority="high" draggable="false" style="display: none;">
         </div>
-        <!-- 标记层: 位于 mapWrapper 内, mapImage 之外, 独立屏幕像素坐标系,
-             不受 mapImage.transform: scale() 影响, 保证 SVG/文字按屏幕像素栅格化, 矢量清晰 -->
+        <!-- Screen-space crisp vector & capsule marker layer -->
         <div id="markers" class="markers-layer"></div>
+        <!-- Anchored Marker Popup Card (glides attached to marker coordinates) -->
+        <div id="markerPopup" class="marker-popup" role="dialog" aria-modal="false" aria-hidden="true">
+          <div class="popup-arrow" id="popupArrow"></div>
+          <div class="popup-header">
+            <div class="popup-title-wrap">
+              <span class="popup-cat-icon" id="popupCatIcon"></span>
+              <h3 class="popup-title" id="popupTitle">点位名称</h3>
+            </div>
+            <div class="popup-header-actions">
+              <button type="button" class="popup-action-btn" id="popupCenterBtn" title="定位并聚焦">定位</button>
+              <button type="button" class="popup-action-btn" id="popupCopyLinkBtn" title="复制直达链接">链接</button>
+              <a class="popup-action-btn popup-action-gold" id="popupEditLink" href="/admin" title="在后台编辑">编辑</a>
+              <button type="button" class="popup-close-btn" id="popupCloseBtn" aria-label="关闭详情">&times;</button>
+            </div>
+          </div>
+          <div class="popup-body" id="popupBody"></div>
+          <div class="popup-footer" id="popupFooter"></div>
+        </div>
       </div>
 
       <!-- Empty State -->
-      <div id="emptyState" class="empty-state">
-        <div class="empty-state-icon">🗺️</div>
-        <h3>暂无地图</h3>
-        <p>请前往管理后台上传办公室平面图</p>
-        <a href="/admin" class="btn btn-primary">前往管理后台</a>
+      <div id="emptyState" class="empty-state" style="display: none;">
+        <div class="empty-state-icon">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/></svg>
+        </div>
+        <h3>尚未上传空间平面图</h3>
+        <p>请前往管理后台上传办公室、楼层或住宅平面图</p>
+        <a href="/admin" class="btn btn-gold">前往管理后台</a>
       </div>
 
-      <!-- Zoom Controls -->
+      <!-- Bottom-Right Warm Gold Zoom Controls -->
       <div class="zoom-controls" id="zoomControls" style="display: none;">
-        <button class="zoom-btn" id="zoomIn">+</button>
-        <div class="zoom-level" id="zoomLevel">100%</div>
-        <button class="zoom-btn" id="zoomOut">−</button>
-        <button class="zoom-btn" id="resetZoom">⟲</button>
+        <button type="button" class="zoom-btn zoom-btn-gold" id="zoomIn" title="放大 (+)" aria-label="放大">+</button>
+        <button type="button" class="zoom-btn zoom-btn-gold" id="zoomOut" title="缩小 (-)" aria-label="缩小">−</button>
+        <button type="button" class="zoom-level-btn" id="resetZoom" title="复位全图 (0)">100%</button>
+      </div>
+
+      <!-- Bottom-Center Floating Action & Search Pill Dock -->
+      <div class="floating-dock-wrap" id="floatingDockWrap">
+        <!-- Upward Grouped Search Popover -->
+        <div id="searchResults" class="search-popover" role="listbox" aria-label="搜索结果"></div>
+
+        <div class="floating-dock">
+          <button type="button" class="dock-btn" id="dockFitBtn" title="适配屏幕复位视图">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            <span class="hide-xs">全景</span>
+          </button>
+          <button type="button" class="dock-btn" id="dockToggleMarkersBtn" title="切换显示/隐藏全部标点">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="hide-xs" id="dockToggleMarkersText">标点</span>
+          </button>
+          <button type="button" class="dock-btn" id="dockZonesBtn" title="查看多边形高亮区域">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span class="hide-xs">区域</span>
+          </button>
+
+          <div class="dock-search">
+            <svg class="dock-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchInput" class="dock-search-input" placeholder="搜索人员、打印机、区域..." autocomplete="off">
+            <button type="button" class="dock-search-clear" id="searchClearBtn" aria-label="清空搜索" style="display: none;">&times;</button>
+          </div>
+        </div>
       </div>
     </main>
-  </div>
 
-  <!-- Marker Detail Modal -->
-  <div id="markerModal" class="modal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2 id="modalTitle">标记详情</h2>
-        <button class="close-btn" id="closeModal">&times;</button>
+    <!-- Right Sidebar: Spatial Directory & Linked Zones / IoT Inspector -->
+    <aside class="panel-right" id="rightPanel" aria-label="空间点位与联动目录">
+      <div class="panel-right-header">
+        <div class="right-tabs" role="tablist">
+          <button type="button" class="right-tab active" data-tab="directory" role="tab" aria-selected="true">点位目录</button>
+          <button type="button" class="right-tab" data-tab="zones" role="tab" aria-selected="false">区域高亮</button>
+        </div>
       </div>
-      <div class="modal-body" id="modalBody">
-        <!-- Content will be populated by JavaScript -->
+
+      <div class="panel-scroll" id="rightDirectoryTab">
+        <div class="directory-summary" id="directorySummary"></div>
+        <div id="directoryList" class="directory-list"></div>
       </div>
-    </div>
+
+      <div class="panel-scroll" id="rightZonesTab" style="display: none;">
+        <div id="zonesList" class="zones-list"></div>
+      </div>
+    </aside>
   </div>
 
   <!-- Export Modal -->
-  <div id="exportModal" class="export-modal">
+  <div id="exportModal" class="export-modal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
     <div class="export-modal-content">
-      <div class="export-modal-title">⬇ 导出地图</div>
+      <div class="export-modal-header">
+        <h3 id="exportModalTitle">导出空间平面图</h3>
+        <button type="button" class="popup-close-btn" id="exportCloseX" aria-label="关闭">&times;</button>
+      </div>
 
       <div class="export-modal-row">
-        <label>格式</label>
-        <div class="export-format-grid" id="exportFormatGrid">
-          <div class="export-format-card selected" data-format="jpg">
-            <span class="icon">🖼</span>
-            <div class="label">JPG 图片</div>
-            <div class="desc">光栅位图, 不可搜索</div>
-          </div>
-          <div class="export-format-card" data-format="pdf">
-            <span class="icon">📄</span>
-            <div class="label">PDF 文档</div>
-            <div class="desc">矢量图标, 文字可搜索</div>
-          </div>
+        <label>导出格式</label>
+        <div class="export-option-grid" id="exportFormatGrid">
+          <button type="button" class="export-option-card selected" data-format="jpg">
+            <div class="option-title">JPG 高清位图</div>
+            <div class="option-desc">所见即所得截图，适合直接分享</div>
+          </button>
+          <button type="button" class="export-option-card" data-format="pdf">
+            <div class="option-title">PDF 矢量文档</div>
+            <div class="option-desc">矢量图标与可搜索中文文字层</div>
+          </button>
         </div>
       </div>
 
       <div class="export-modal-row">
         <label>导出范围</label>
-        <div class="export-range-grid" id="exportRangeGrid">
-          <div class="export-range-card selected" data-range="viewport">
-            <div class="label">当前可见视野</div>
-            <div class="desc">屏幕上的内容</div>
-          </div>
-          <div class="export-range-card" data-range="full">
-            <div class="label">完整地图</div>
-            <div class="desc">原图全幅, 不受缩放影响</div>
-          </div>
+        <div class="export-option-grid" id="exportRangeGrid">
+          <button type="button" class="export-option-card selected" data-range="viewport">
+            <div class="option-title">当前可见视野</div>
+            <div class="option-desc">按当前缩放与平移裁剪导出</div>
+          </button>
+          <button type="button" class="export-option-card" data-range="full">
+            <div class="option-title">完整平面图</div>
+            <div class="option-desc">输出完整底图与全部可见标点</div>
+          </button>
         </div>
       </div>
 
       <div class="export-status" id="exportStatus"></div>
 
       <div class="export-modal-actions">
-        <button type="button" class="btn btn-secondary" id="exportCancelBtn">取消</button>
-        <button type="button" class="btn btn-primary" id="exportConfirmBtn">开始导出</button>
+        <button type="button" class="btn btn-ghost" id="exportCancelBtn">取消</button>
+        <button type="button" class="btn btn-gold" id="exportConfirmBtn">开始导出</button>
       </div>
     </div>
   </div>
 
+  <!-- Toast feedback -->
+  <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2/dist/svg2pdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="app.js?v=1.7.4"></script>
+  <script src="icons.js?v=2.0.0"></script>
+  <script src="app.js?v=2.0.0"></script>
 </body>
 
 </html>
